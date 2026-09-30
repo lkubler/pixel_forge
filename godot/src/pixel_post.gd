@@ -13,6 +13,7 @@ const OUTLINE_LAYER := 2
 @export var outlines_enabled: bool = true
 @export var quantize_enabled: bool = true
 @export var debug_mode: int = 0
+@export var mask_enabled: bool = true
 
 var _look: Look
 var _mat: ShaderMaterial
@@ -57,6 +58,7 @@ func _build_quad() -> void:
 	_mat = ShaderMaterial.new()
 	_mat.shader = load("res://shaders/pixel_post.gdshader")
 	_mat.set_shader_parameter("palette_tex", _look.palette)
+	_mat.set_shader_parameter("palette_oklab_tex", _look.palette_oklab)
 	_mat.set_shader_parameter("mask_tex", _mask_viewport.get_texture())
 
 	var mi := MeshInstance3D.new()
@@ -78,7 +80,7 @@ func push_uniforms() -> void:
 	_mat.set_shader_parameter("posterize_levels", int(q.get("posterize_levels", 6)))
 	_mat.set_shader_parameter("quantize_enabled", quantize_enabled)
 	_mat.set_shader_parameter("outlines_enabled", outlines_enabled and bool(o.get("enabled", true)))
-	_mat.set_shader_parameter("mask_enabled", true)
+	_mat.set_shader_parameter("mask_enabled", mask_enabled)
 	_mat.set_shader_parameter("debug_mode", debug_mode)
 	_mat.set_shader_parameter("normal_threshold", float(o.get("normal_threshold", 0.55)))
 	_mat.set_shader_parameter("outline_darken", float(o.get("darken_L", 0.18)))
@@ -90,12 +92,28 @@ func push_uniforms() -> void:
 		float(o.get("depth_threshold", 0.004)) * float(_camera.far))
 
 func _process(_delta: float) -> void:
+	if _mask_viewport:
+		# A viewport set to UPDATE_ALWAYS re-renders the whole scene every
+		# frame whether or not anything reads it. Switching it off when the
+		# mask is unused is the difference between a feature that costs
+		# nothing when disabled and one that costs a full scene pass forever.
+		var want := mask_enabled and outlines_enabled
+		_mask_viewport.render_target_update_mode = (
+			SubViewport.UPDATE_ALWAYS if want else SubViewport.UPDATE_DISABLED)
 	if _mask_camera and _camera:
 		_mask_camera.global_transform = _camera.global_transform
 		_mask_camera.projection = _camera.projection
 		_mask_camera.size = _camera.size
 		_mask_camera.near = _camera.near
 		_mask_camera.far = _camera.far
+
+func mask_viewport_rid() -> RID:
+	return _mask_viewport.get_viewport_rid() if _mask_viewport else RID()
+
+func set_palette_size(n: int) -> void:
+	## For the bench only: shrink the search without changing the palette, to
+	## measure what each extra entry in the loop actually costs.
+	_mat.set_shader_parameter("palette_size", n)
 
 static func set_outlined(node: GeometryInstance3D, on: bool) -> void:
 	## Per-asset outline control, which is the whole reason for the mask pass.

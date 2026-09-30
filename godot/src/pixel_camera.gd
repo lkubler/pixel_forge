@@ -16,8 +16,14 @@ extends Camera3D
 @export var snap: bool = true
 @export var look_rig: String = "side_on"
 
+## How far the real camera is from the snapped one, in PIXELS, each component
+## in -0.5..0.5. PixelStage slides the finished image by this much, which is
+## what gets smooth motion back without giving up the pixel grid.
+var remainder := Vector2.ZERO
+
 var _ppu: float = 32.0
 var _target := Vector3.ZERO
+var _unsnapped := Vector3.ZERO
 
 func configure(look: Look, rig: Dictionary, viewport_height: int) -> void:
 	_ppu = look.pixels_per_unit()
@@ -36,25 +42,43 @@ func configure(look: Look, rig: Dictionary, viewport_height: int) -> void:
 
 func aim_at(point: Vector3, distance: float) -> void:
 	_target = point
-	global_position = point - global_transform.basis.z * -distance
+	_unsnapped = point - global_transform.basis.z * -distance
+	global_position = _unsnapped
 	_apply_snap()
 
 func _apply_snap() -> void:
 	if not snap:
+		remainder = Vector2.ZERO
 		return
 	# Snap ALONG THE CAMERA'S OWN AXES, not the world's. World-space snapping
 	# is correct only for the side-on rig, where they happen to coincide; at
 	# any other angle it quantizes the wrong directions and the shimmer stays.
 	var step := 1.0 / _ppu
 	var b := global_transform.basis
-	var p := global_position
+	var p := _unsnapped
 	var right := b.x.normalized()
 	var up := b.y.normalized()
 	var fwd := b.z.normalized()
 	var along := Vector3(p.dot(right), p.dot(up), p.dot(fwd))
-	along.x = round(along.x / step) * step
-	along.y = round(along.y / step) * step
+	var px := along.x / step
+	var py := along.y / step
+	# The fraction thrown away by the snap, kept rather than discarded. This is
+	# the whole trick: snapping alone buys crispness and pays for it in visibly
+	# stepping motion, and the step is only invisible if somebody puts the
+	# fraction back at the other end.
+	remainder = Vector2(px - round(px), py - round(py))
+	along.x = round(px) * step
+	along.y = round(py) * step
 	global_position = right * along.x + up * along.y + fwd * along.z
+
+func pan(delta: Vector3) -> void:
+	## Move in the camera's own plane. _target keeps the UNSNAPPED position,
+	## because accumulating movement onto a snapped position rounds every
+	## frame and the camera slowly drifts off whatever it was following.
+	var b := global_transform.basis
+	_unsnapped += b.x.normalized() * delta.x + b.y.normalized() * delta.y
+	global_position = _unsnapped
+	_apply_snap()
 
 func _process(_delta: float) -> void:
 	_apply_snap()

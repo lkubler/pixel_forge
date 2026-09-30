@@ -18,6 +18,7 @@ uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
 uniform sampler2D normal_tex : hint_normal_roughness_texture, filter_nearest;
 uniform sampler2D mask_tex : filter_nearest;
 uniform sampler2D palette_tex : filter_nearest;
+uniform sampler2D palette_oklab_tex : filter_nearest;
 
 uniform int palette_size = 32;
 uniform int posterize_levels = 6;
@@ -74,20 +75,23 @@ bool is_edge(vec2 uv, mat4 inv_proj) {
 	return false;
 }
 
-vec3 snap_to_palette(vec3 c) {
-	vec3 lab = pf_srgb_to_oklab(c);
+vec3 snap_to_palette(vec3 lab) {
+	// Takes Oklab, not sRGB, and reads the palette already in Oklab. The
+	// previous version converted all 32 entries on every pixel -- the same
+	// table, recomputed 57,600 times a frame, for something that changes only
+	// when the artist edits the look. Two cube roots per entry per pixel was
+	// the single most expensive thing in the shader.
 	float best = 1e9;
-	vec3 chosen = c;
+	int chosen = 0;
 	for (int i = 0; i < palette_size; i++) {
-		vec3 p = texelFetch(palette_tex, ivec2(i, 0), 0).rgb;
-		vec3 d = pf_srgb_to_oklab(p) - lab;
+		vec3 d = texelFetch(palette_oklab_tex, ivec2(i, 0), 0).rgb - lab;
 		float dd = dot(d, d);
 		if (dd < best) {
 			best = dd;
-			chosen = p;
+			chosen = i;
 		}
 	}
-	return chosen;
+	return texelFetch(palette_tex, ivec2(chosen, 0), 0).rgb;
 }
 
 void fragment() {
@@ -122,7 +126,10 @@ void fragment() {
 		if (edge) {
 			lab.x = max(0.0, lab.x - outline_darken);
 		}
-		srgb = snap_to_palette(pf_oklab_to_srgb(lab));
+		// No trip back through sRGB: the match is an Oklab comparison and the
+		// answer is a palette entry, so converting lab->srgb->lab in between
+		// was two conversions to arrive at the number already in hand.
+		srgb = snap_to_palette(lab);
 	}
 
 	ALBEDO = pf_srgb_to_linear(srgb);

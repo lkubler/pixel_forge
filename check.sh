@@ -2,12 +2,18 @@
 # The way into this repo.
 #
 #   ./check.sh sync                  # push look/ into the Godot project
-#   ./check.sh run                   # play the demo scene
+#   ./check.sh run                   # play the demo, and LOOK at it. The window
+#                                    #   stays open: 1-6 debug views, R rig,
+#                                    #   O outlines, Q quantize, S snap,
+#                                    #   P sub-pixel, arrows pan, Esc quit
 #   ./check.sh shot /tmp/a.png       # ...and a picture of it
 #   ./check.sh shot /tmp/a.png --rig isometric      # the same scene, turned
 #   ./check.sh debug edges           # what the outline pass is finding
 #   ./check.sh debug mask            # ...and which objects are allowed one
-#   ./check.sh rigs                  # every rig, one shot each, all checked
+#   ./check.sh rigs                  # every rig, ONE window, one contact sheet
+#   ./check.sh bench                 # what the look costs, pass by pass
+#   ./check.sh bench --res 1920x1080 # ...where the per-pixel cost is visible
+#   ./check.sh motion                # does sub-pixel offset actually do anything
 #   ./check.sh oracle                # does the GLSL agree with the python
 #   ./check.sh look /tmp/a.png       # does a frame obey the look
 #   ./check.sh selftest              # the reference chain, no GPU needed
@@ -37,6 +43,28 @@ need_godot() {
 	# nothing and removes the entire class of "the shader is using the old
 	# palette" confusion, which otherwise looks like a shader bug.
 	python3 tools/sync_look.py --look "$LOOK" >/dev/null
+
+	# Reimport whenever anything is newer than the class cache. Adding a new
+	# `class_name` without this gives "Could not find type X in the current
+	# scope", which reads as a code error and is not one -- the file is fine,
+	# the engine has simply never been told it exists.
+	#
+	# Ask the no-cache case FIRST. With no cache yet, `find -newer` on a
+	# missing file exits nonzero, `set -e` takes that as the script failing,
+	# and the very first run dies silently before it can do the import that
+	# would have fixed it.
+	local cache="$PROJECT/.godot/global_script_class_cache.cfg"
+	local stale=""
+	if [ -f "$cache" ]; then
+		stale="$(find "$PROJECT" -path "$PROJECT/.godot" -prune -o \
+			\( -name '*.gd' -o -name '*.gdshader' -o -name '*.gdshaderinc' \
+			   -o -name '*.tscn' -o -name '*.tres' -o -name '*.json' \) \
+			-newer "$cache" -print -quit 2>/dev/null || true)"
+	fi
+	if [ ! -f "$cache" ] || [ -n "$stale" ]; then
+		echo "reimporting (${stale:-cache missing} is newer than the class cache)..." >&2
+		"$GODOT" --headless --path "$PROJECT" --import >/dev/null 2>&1 || true
+	fi
 }
 
 debug_mode() {
@@ -72,13 +100,25 @@ debug)
 	echo "$out"
 	;;
 rigs)
+	# ONE launch, one window. Looping Godot per rig opened and closed three
+	# windows too fast to see anything, which made the tool useless for the
+	# only thing it is for.
 	need_godot
-	for r in look/rigs/*.json; do
-		name="$(basename "$r" .json)"
-		"$GODOT" --path "$PROJECT" -- --rig "$name" --shot "/tmp/pf_${name}.png"
-	done
-	exec python3 tools/check_look.py --look "$LOOK" -q /tmp/pf_side_on.png \
-		/tmp/pf_three_quarter.png /tmp/pf_isometric.png
+	"$GODOT" --path "$PROJECT" -- --rigs /tmp/pf
+	python3 tools/check_look.py --look "$LOOK" -q \
+		/tmp/pf_side_on.png /tmp/pf_three_quarter.png /tmp/pf_isometric.png
+	python3 tools/sheet.py --out /tmp/pf_sheet.png --zoom "${ZOOM:-2}" \
+		/tmp/pf_side_on.png /tmp/pf_three_quarter.png /tmp/pf_isometric.png
+	echo
+	echo "open /tmp/pf_sheet.png to look at all three"
+	;;
+bench)
+	need_godot
+	exec "$GODOT" --path "$PROJECT" -- --bench "$@"
+	;;
+motion)
+	need_godot
+	exec "$GODOT" --path "$PROJECT" -- --motion "$@"
 	;;
 oracle)
 	need_godot

@@ -1,65 +1,78 @@
-extends Node3D
-## A scene to judge the look against. Built in code, not in the editor, so
-## that what a screenshot shows is reproducible from the repo rather than from
-## somebody's unsaved .tscn.
+extends Node
+## A scene to judge the look against, and the harness that measures it.
 ##
-##   godot --path godot -- --shot /tmp/a.png            the look, as shipped
-##   godot --path godot -- --shot /tmp/b.png --raw      ...with the look off
-##   godot --path godot -- --shot /tmp/c.png --no-outlines
-##   godot --path godot -- --rig isometric              the same scene, turned
+##   ./check.sh run                    play it, and look at it
+##   ./check.sh shot /tmp/a.png        one frame, checked against the look
+##   ./check.sh rigs                   all three rigs, ONE window, a contact sheet
+##   ./check.sh bench                  what the look costs, pass by pass
+##   ./check.sh motion                 does sub-pixel offset actually do anything
+##
+## Held open by `run`, where the keys are:
+##   1-6 debug views   R rig   O outlines   Q quantize   S snap   P sub-pixel
+##   arrows pan        Esc quit
 
-## The render resolution comes from the RIG, never from the viewport.
-## get_viewport().size on the root window reports the WINDOW size (1280x720),
-## not the size the 3D is actually rendered at under stretch mode "viewport".
-## Believing it put the camera at four times the intended scale and shrank the
-## outline pass's sample offsets to a quarter of a pixel, so no edge was ever
-## found -- one wrong number, and two unrelated-looking bugs.
 const RIG_DIR := "res://look/rigs/"
+const RIG_ORDER := ["side_on", "three_quarter", "isometric"]
+const DEBUG_NAMES := ["look", "edges", "depth", "normals", "mask", "lit"]
+
+var look: Look
+var stage: PixelStage
+var args: Dictionary
+var _rig_index := 0
+var _hud: Label
+
+func _ready() -> void:
+	args = _args()
+	look = Look.new()
+	_rig_index = maxi(0, RIG_ORDER.find(String(args.get("rig", "side_on"))))
+	_build(RIG_ORDER[_rig_index])
+
+	if args.has("shot"):
+		await _shoot(String(args["shot"]))
+		get_tree().quit()
+	elif args.has("rigs"):
+		await _all_rigs(String(args.get("rigs", "/tmp/pf")))
+		get_tree().quit()
+	elif args.has("bench"):
+		await _bench()
+		get_tree().quit()
+	elif args.has("motion"):
+		await _motion()
+		get_tree().quit()
+	else:
+		_build_hud()
 
 static func load_rig(name: String) -> Dictionary:
 	var text := FileAccess.get_file_as_string(RIG_DIR + name + ".json")
 	assert(text != "", "no rig '%s' -- run ./check.sh sync" % name)
 	return JSON.parse_string(text)
 
-var look: Look
-var cam: PixelCamera
-var post: PixelPost
-
-func _ready() -> void:
-	var args := _args()
-	look = Look.new()
-
-	cam = PixelCamera.new()
-	cam.snap = not args.has("no-snap")
-	add_child(cam)
-	var rig := load_rig(String(args.get("rig", "side_on")))
-	var frame := Vector2i(int(rig["frame_px"][0]), int(rig["frame_px"][1]))
-	# The rig decides the render resolution, so switching rigs really does
-	# change what is rendered rather than just where the camera stands.
-	# content_scale_size is the setting that means "render the 3D at this size
-	# and scale the result up"; Window.size is the window and changes nothing
-	# about the render.
-	get_window().content_scale_size = frame
-	cam.configure(look, rig, frame.y)
-	cam.aim_at(Vector3(0, 1.6, 0), float(rig.get("distance", 12.0)))
-	cam.current = true
+func _build(rig_name: String) -> void:
+	if stage:
+		# Out of the tree first, then freed. queue_free() alone leaves the node
+		# rendering for another frame, so switching rigs briefly draws both
+		# stages at once and the new one appears to flicker.
+		remove_child(stage)
+		stage.queue_free()
+	var rig := load_rig(rig_name)
+	if args.has("res"):
+		var wh := String(args["res"]).split("x")
+		rig["frame_px"] = [int(wh[0]), int(wh[1])]
+	stage = PixelStage.new()
+	stage.subpixel = not args.has("no-subpixel")
+	add_child(stage)
+	stage.build(look, rig, get_window().size)
+	stage.camera.snap = not args.has("no-snap")
+	stage.camera.aim_at(Vector3(0, 1.6, 0), float(rig.get("distance", 12.0)))
 
 	_build_lights()
 	_build_scene()
 
-	post = PixelPost.new()
-	post.quantize_enabled = not args.has("raw")
-	post.outlines_enabled = not args.has("no-outlines")
-	post.debug_mode = int(args.get("debug", 0))
-	add_child(post)
-	post.setup(look, cam, frame)
-
-	if args.has("diag"):
-		print("[diag] window=%s  root viewport=%s  frame=%s  cam.size=%.3f  ppu=%.1f" % [
-			DisplayServer.window_get_size(), get_viewport().size, frame, cam.size,
-			look.pixels_per_unit()])
-	if args.has("shot"):
-		_shoot(args["shot"])
+	stage.attach_post(look)
+	stage.post.quantize_enabled = not args.has("raw")
+	stage.post.outlines_enabled = not args.has("no-outlines")
+	stage.post.debug_mode = int(args.get("debug", 0))
+	stage.post.push_uniforms()
 
 func _build_lights() -> void:
 	var l: Dictionary = look.light()
@@ -68,21 +81,19 @@ func _build_lights() -> void:
 	key.light_energy = float(l["key"]["energy"]) * 0.5
 	key.rotation_degrees = Vector3(
 		-float(l["key"]["elevation_deg"]), float(l["key"]["azimuth_deg"]), 0.0)
-	# The shadows are the point. They are also the thing a baked sprite could
-	# never have: one light, moved at runtime, and every object in the scene
-	# agrees about where the shade falls.
+	# The shadows are the point, and the thing no baked sprite could have:
+	# one light, moved at runtime, and every object agreeing about the shade.
 	key.shadow_enabled = true
 	key.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	key.shadow_bias = 0.02
-	add_child(key)
+	stage.world.add_child(key)
 
 	var fill := DirectionalLight3D.new()
 	fill.light_color = Look.color_of(l["fill"]["color"])
 	fill.light_energy = float(l["fill"]["energy"]) * 0.5
 	fill.rotation_degrees = Vector3(
 		-float(l["fill"]["elevation_deg"]), float(l["fill"]["azimuth_deg"]), 0.0)
-	fill.shadow_enabled = false
-	add_child(fill)
+	stage.world.add_child(fill)
 
 func _mat(c: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -97,14 +108,11 @@ func _put(mesh: Mesh, pos: Vector3, c: Color, outlined: bool = true) -> MeshInst
 	mi.mesh = mesh
 	mi.material_override = _mat(c)
 	mi.position = pos
-	add_child(mi)
+	stage.world.add_child(mi)
 	PixelPost.set_outlined(mi, outlined)
 	return mi
 
 func _build_scene() -> void:
-	# A side-on slice: ground, a stepped bank of earth behind it, and a few
-	# things standing on it at different depths so the depth outline has
-	# something to find.
 	var ground := BoxMesh.new()
 	ground.size = Vector3(20, 1, 8)
 	_put(ground, Vector3(0, -0.5, 0), Color(0.36, 0.42, 0.28))
@@ -126,8 +134,7 @@ func _build_scene() -> void:
 	post_mesh.height = 3.0
 	_put(post_mesh, Vector3(-1.2, 1.5, 1.6), Color(0.50, 0.40, 0.30))
 
-	# Deliberately NOT outlined -- the thing the mask pass exists to prove.
-	# A soft, distant background element that an outline would drag forward.
+	# Deliberately NOT outlined -- what the mask pass exists to prove.
 	var haze := BoxMesh.new()
 	haze.size = Vector3(24, 10, 0.5)
 	_put(haze, Vector3(0, 4.0, -5.0), Color(0.30, 0.36, 0.44), false)
@@ -136,6 +143,78 @@ func _build_scene() -> void:
 	torus.inner_radius = 0.35
 	torus.outer_radius = 0.8
 	_put(torus, Vector3(4.2, 1.2, 0.8), Color(0.72, 0.62, 0.34))
+
+# --- the window that stays open -------------------------------------------
+
+func _build_hud() -> void:
+	_hud = Label.new()
+	_hud.position = Vector2(8, 6)
+	_hud.add_theme_color_override("font_color", Color(1, 1, 1))
+	_hud.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+	_hud.add_theme_constant_override("outline_size", 6)
+	add_child(_hud)
+	_refresh_hud()
+
+func _refresh_hud() -> void:
+	if not _hud:
+		return
+	_hud.text = "%s  %dx%d  x%d\nview %s   outlines %s   quantize %s   snap %s   subpixel %s\n1-6 view  R rig  O outlines  Q quantize  S snap  P subpixel  arrows pan  Esc quit" % [
+		RIG_ORDER[_rig_index], stage.frame.x, stage.frame.y, stage.zoom,
+		DEBUG_NAMES[stage.post.debug_mode],
+		"on" if stage.post.outlines_enabled else "off",
+		"on" if stage.post.quantize_enabled else "off",
+		"on" if stage.camera.snap else "off",
+		"on" if stage.subpixel else "off"]
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	var k := event as InputEventKey
+	match k.keycode:
+		KEY_ESCAPE:
+			get_tree().quit()
+		KEY_R:
+			_rig_index = (_rig_index + 1) % RIG_ORDER.size()
+			_build(RIG_ORDER[_rig_index])
+			_build_hud_refresh()
+		KEY_O:
+			stage.post.outlines_enabled = not stage.post.outlines_enabled
+			stage.post.push_uniforms()
+		KEY_Q:
+			stage.post.quantize_enabled = not stage.post.quantize_enabled
+			stage.post.push_uniforms()
+		KEY_S:
+			stage.camera.snap = not stage.camera.snap
+		KEY_P:
+			stage.subpixel = not stage.subpixel
+		_:
+			var n := k.keycode - KEY_1
+			if n >= 0 and n < DEBUG_NAMES.size():
+				stage.post.debug_mode = n
+				stage.post.push_uniforms()
+	_refresh_hud()
+
+func _build_hud_refresh() -> void:
+	# The HUD is a child of this node, and rebuilding the stage does not touch
+	# it -- but the stage it points at is a new object, so it has to be asked
+	# again rather than kept.
+	_refresh_hud()
+
+func _process(delta: float) -> void:
+	if not stage or _hud == null:
+		return
+	var pan := Vector3.ZERO
+	if Input.is_key_pressed(KEY_LEFT):
+		pan.x -= 1.0
+	if Input.is_key_pressed(KEY_RIGHT):
+		pan.x += 1.0
+	if Input.is_key_pressed(KEY_UP):
+		pan.y += 1.0
+	if Input.is_key_pressed(KEY_DOWN):
+		pan.y -= 1.0
+	if pan != Vector3.ZERO:
+		stage.camera.pan(pan * delta * 3.0)
+		_refresh_hud()
 
 func _args() -> Dictionary:
 	var out := {}
@@ -151,13 +230,133 @@ func _args() -> Dictionary:
 			i += 1
 	return out
 
-func _shoot(path: String) -> void:
-	# Several frames, not one. The mask SubViewport and the shadow atlas are
-	# both a frame behind on the first draw, so a shot taken immediately
-	# catches the scene without its own outlines and looks like a mask bug.
+# --- the tools -------------------------------------------------------------
+
+func _settle() -> void:
+	# The mask SubViewport and the shadow atlas are both a frame behind on the
+	# first draw, so a shot taken immediately catches the scene without its own
+	# outlines and looks exactly like a mask bug.
 	for _i in 4:
 		await RenderingServer.frame_post_draw
-	var img := get_viewport().get_texture().get_image()
+
+func _shoot(path: String) -> void:
+	await _settle()
+	var img := stage.shot()
 	img.save_png(path)
 	print("[pixel_forge] %s  %dx%d" % [path, img.get_width(), img.get_height()])
-	get_tree().quit()
+
+func _all_rigs(prefix: String) -> void:
+	## Every rig from ONE launch. Three processes meant three windows opening
+	## and closing too fast to see anything, which made the tool useless for
+	## the only thing it was for.
+	for name in RIG_ORDER:
+		_rig_index = RIG_ORDER.find(name)
+		_build(name)
+		await _settle()
+		var img := stage.shot()
+		img.save_png("%s_%s.png" % [prefix, name])
+		print("[pixel_forge] %s_%s.png  %dx%d" % [prefix, name, img.get_width(), img.get_height()])
+
+func _bench() -> void:
+	## Wall clock, vsync off. Two earlier attempts at this measured nothing:
+	## with vsync ON every configuration comes back at 16.67ms because that is
+	## what 60Hz is, and viewport_get_measured_render_time_gpu returns a flat
+	## zero on this Metal backend -- the API exists and is not implemented.
+	##
+	## So the honest number is how long a frame actually takes with nothing
+	## throttling it. At 320x180 the whole look is far below the noise floor,
+	## which is itself the answer -- but it means the only way to SEE the
+	## per-pixel cost is to run the same shader over more pixels. Hence --res.
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 0
+
+	var frames := int(args.get("frames", 240))
+	var extra := int(args.get("load", 0))
+	if extra > 0:
+		_add_load(extra)
+
+	print("[bench] %dx%d (%d px), %d frames per configuration, %d extra objects"
+		% [stage.frame.x, stage.frame.y, stage.frame.x * stage.frame.y, frames, extra])
+	print("[bench] %-24s %10s %9s" % ["configuration", "ms/frame", "fps"])
+
+	var results := {}
+	for cfg in [
+		["everything on",      true,  true,  true,  32],
+		["no outline pass",    true,  false, true,  32],
+		["no mask viewport",   true,  true,  false, 32],
+		["no palette snap",    false, false, false, 32],
+		["palette 16 entries", true,  true,  true,  16],
+		["palette 8 entries",  true,  true,  true,  8],
+	]:
+		stage.post.quantize_enabled = cfg[1]
+		stage.post.outlines_enabled = cfg[2]
+		stage.post.mask_enabled = cfg[3]
+		stage.post.push_uniforms()
+		stage.post.set_palette_size(int(cfg[4]))
+		# Warm up before timing: the first frames after a uniform change
+		# include shader variant compilation, which is real but is not the
+		# per-frame cost being asked about.
+		for _w in 30:
+			await RenderingServer.frame_post_draw
+		var t0 := Time.get_ticks_usec()
+		for _i in frames:
+			await RenderingServer.frame_post_draw
+		var ms := float(Time.get_ticks_usec() - t0) / 1000.0 / float(frames)
+		results[cfg[0]] = ms
+		print("[bench] %-24s %10.4f %9.0f" % [cfg[0], ms, 1000.0 / ms])
+
+	var full: float = results["everything on"]
+	var px := float(stage.frame.x * stage.frame.y)
+	print("[bench] --")
+	print("[bench] outline pass           %+8.4f ms" % (full - float(results["no outline pass"])))
+	print("[bench] mask viewport          %+8.4f ms" % (full - float(results["no mask viewport"])))
+	print("[bench] whole look             %+8.4f ms" % (full - float(results["no palette snap"])))
+	print("[bench] 16 more palette steps  %+8.4f ms" % (full - float(results["palette 16 entries"])))
+	print("[bench] the look, per megapixel%+8.4f ms" %
+		((full - float(results["no palette snap"])) * 1e6 / px))
+	print("[bench] budget at 60fps is 16.67 ms/frame")
+
+func _add_load(n: int) -> void:
+	## Something for the mask pass to choke on. It re-renders the whole scene,
+	## so its cost is a function of scene complexity and six primitives prove
+	## nothing about it either way.
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(0.4, 0.4, 0.4)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 12345
+	for i in n:
+		_put(mesh, Vector3(rng.randf_range(-9, 9), rng.randf_range(0.3, 6),
+			rng.randf_range(-3, 3)), Color(0.5, 0.42, 0.3), i % 2 == 0)
+
+func _motion() -> void:
+	## Does sub-pixel offset do anything? Pan by a quarter of a pixel per step
+	## and count how many of the eight steps change what is on screen.
+	##
+	## Snapped only: the camera does not move for three steps out of four, so
+	## the picture is identical three times and jumps on the fourth.
+	## Sub-pixel on: the blit slides every step, so every step differs.
+	var step := 0.25 / look.pixels_per_unit()
+	for mode in [false, true]:
+		stage.subpixel = mode
+		stage.camera.aim_at(Vector3(0, 1.6, 0), 12.0)
+		await _settle()
+		var prev := _display_signature()
+		var changed := 0
+		for _i in 8:
+			stage.camera.pan(Vector3(step, 0, 0))
+			await RenderingServer.frame_post_draw
+			await RenderingServer.frame_post_draw
+			var sig := _display_signature()
+			if sig != prev:
+				changed += 1
+			prev = sig
+		print("[motion] subpixel %-3s : %d of 8 quarter-pixel steps changed the view"
+			% ["on" if mode else "off", changed])
+
+func _display_signature() -> String:
+	## What reaches the eye: the rendered frame AND where it is being drawn.
+	## A sub-pixel offset changes nothing about the render -- that is the whole
+	## idea -- so a signature that only hashed the image would report it as
+	## doing nothing at all.
+	var img := stage.shot()
+	return "%s|%s" % [hash(img.get_data()), stage.display.position]

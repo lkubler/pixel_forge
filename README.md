@@ -26,6 +26,11 @@ Built after `greenhouse_idle`, where hand-drawn art was the bottleneck.
   to.
 - **Lighting and shadows for free, and correct.** Move a light at runtime and
   every object agrees about where the shade falls. No sprite can do that.
+- **Motion that is crisp and still smooth.** The camera snaps to the pixel
+  grid, and the sub-pixel remainder is applied to the final blit instead of
+  being thrown away. `./check.sh motion` measures it: without the offset only
+  **2 of 8** quarter-pixel steps change what is on screen, so the camera
+  visibly steps; with it, **8 of 8**.
 - **Perspective as a flag.** `--rig isometric` renders the same scene from a
   different camera at a different resolution. Changing your mind about the
   camera stops costing a redraw.
@@ -46,13 +51,45 @@ only. `greenhouse_idle` runs on GL Compatibility; this cannot.
 `canvas_item` shader on a `ColorRect`. Depth and normals exist only in the 3D
 pass. A 2D shader can quantize but can never draw an outline.
 
+## What it costs
+
+Measured on an M5, Metal, Forward+, with `./check.sh bench`.
+
+| | 320x180 | 1920x1080 |
+|---|---|---|
+| whole frame, everything on | **2.54 ms** (394 fps) | 2.65 ms (378 fps) |
+| the look (quantize + outline + mask) | below the noise floor | 0.79 ms |
+| mask viewport, 6 objects | +0.70 ms | |
+| mask viewport, 1200 objects | +1.51 ms | |
+
+At the resolution this is built for, the entire look is unmeasurable against
+frame-to-frame noise, and a whole frame uses about 15% of a 60fps budget.
+
+The one thing that scales badly is the palette search — a loop over every entry,
+per pixel. Precomputing the palette in Oklab on the CPU instead of converting
+all 32 entries inside the loop cut the look's cost at 1080p from 2.37ms to
+0.79ms, **3x**, with no change to the output: the oracle check still reports
+99.92%. The remaining cost is proportional to palette size and to pixels, so a
+much larger palette at a much higher resolution is the case to re-measure.
+
+The mask viewport re-renders the scene, so its cost follows geometry rather
+than pixels. 1200 extra objects roughly doubled it, which is survivable but is
+the number to watch in a real level.
+
 ## Using it
 
 ```sh
-./check.sh run                     # play the demo
+./check.sh run                     # play the demo, and LOOK at it -- the
+                                   #   window stays open:
+                                   #   1-6 debug views   R rig      O outlines
+                                   #   Q quantize        S snap     P sub-pixel
+                                   #   arrows pan        Esc quit
 ./check.sh shot /tmp/a.png         # a picture of it, checked against the look
 ./check.sh shot /tmp/a.png --rig isometric
-./check.sh rigs                    # every rig, one shot each, all checked
+./check.sh rigs                    # every rig, ONE window, one contact sheet
+./check.sh bench                   # what the look costs, pass by pass
+./check.sh bench --res 1920x1080   # ...where the per-pixel cost is visible
+./check.sh motion                  # does sub-pixel offset actually do anything
 ./check.sh debug edges             # what the outline pass is finding
 ./check.sh debug mask              # which objects are allowed one
 ./check.sh oracle                  # does the GLSL still agree with the python
@@ -88,7 +125,8 @@ is the only thing standing between you and finding out months later.
 | `godot/` | the Godot 4 project: shaders, runtime scripts, demo scene |
 | `godot/shaders/pixel_post.gdshader` | the look, applied to the frame |
 | `godot/src/pixel_post.gd` | the full-screen quad and the outline mask pass |
-| `godot/src/pixel_camera.gd` | orthographic, snapped to the pixel grid |
+| `godot/src/pixel_stage.gd` | the low-res SubViewport and the upscaled blit that carries the sub-pixel offset |
+| `godot/src/pixel_camera.gd` | orthographic, snapped to the pixel grid, keeps the remainder |
 | `tools/*.py` | the reference chain and the checkers. Stdlib only, no pip |
 | `godot/look/` | **generated** by `./check.sh sync`. Never edit |
 

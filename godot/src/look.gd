@@ -11,6 +11,11 @@ const PATH := "res://look/look.json"
 
 var data: Dictionary
 var palette: Texture2D
+## The same entries, already in Oklab. The shader compares against Oklab, and
+## converting all 32 of them on every pixel of every frame is the same answer
+## recomputed 57,600 times a frame for a table that changes when the artist
+## edits the look and at no other moment.
+var palette_oklab: Texture2D
 var palette_size: int
 
 func _init() -> void:
@@ -18,6 +23,7 @@ func _init() -> void:
 	assert(text != "", "no look at %s -- run ./check.sh sync" % PATH)
 	data = JSON.parse_string(text)
 	palette = _build_palette(data["quantize"]["palette_colors"])
+	palette_oklab = _build_palette_oklab(data["quantize"]["palette_colors"])
 	palette_size = palette.get_width()
 
 static func _build_palette(hexes: Array) -> ImageTexture:
@@ -30,6 +36,35 @@ static func _build_palette(hexes: Array) -> ImageTexture:
 	for i in hexes.size():
 		img.set_pixel(i, 0, Color(String(hexes[i])))
 	return ImageTexture.create_from_image(img)
+
+static func _build_palette_oklab(hexes: Array) -> ImageTexture:
+	## FORMAT_RGBF, not RGBA8: Oklab a and b are small signed numbers, and
+	## squeezing them into a byte would move every entry enough to change which
+	## one a pixel matches. A float texture costs 32 texels.
+	var img := Image.create(hexes.size(), 1, false, Image.FORMAT_RGBF)
+	for i in hexes.size():
+		var lab := srgb_to_oklab(Color(String(hexes[i])))
+		img.set_pixel(i, 0, Color(lab.x, lab.y, lab.z))
+	return ImageTexture.create_from_image(img)
+
+static func srgb_to_oklab(c: Color) -> Vector3:
+	## Must stay identical to pf_srgb_to_oklab in oklab.gdshaderinc and to
+	## srgb_to_oklab in tools/color.py. Three copies of one formula; the
+	## oracle check is what keeps them honest.
+	var lin := Vector3(_to_linear(c.r), _to_linear(c.g), _to_linear(c.b))
+	var l := 0.4122214708 * lin.x + 0.5363325363 * lin.y + 0.0514459929 * lin.z
+	var m := 0.2119034982 * lin.x + 0.6806995451 * lin.y + 0.1073969566 * lin.z
+	var s := 0.0883024619 * lin.x + 0.2817188376 * lin.y + 0.6299787005 * lin.z
+	var l_ := pow(maxf(l, 0.0), 1.0 / 3.0)
+	var m_ := pow(maxf(m, 0.0), 1.0 / 3.0)
+	var s_ := pow(maxf(s, 0.0), 1.0 / 3.0)
+	return Vector3(
+		0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_,
+		1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_,
+		0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_)
+
+static func _to_linear(c: float) -> float:
+	return c / 12.92 if c <= 0.04045 else pow((c + 0.055) / 1.055, 2.4)
 
 func tile_px() -> int:
 	return int(data["authoring"]["tile_px"])

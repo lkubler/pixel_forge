@@ -18,26 +18,47 @@ Everything below was executed on this machine — Godot 4.7.2, Metal, Forward+.
 | Oklab | sRGB round trip within 1/255 on black, white and three mid tones |
 | `tools/palette.py` | 24,611 colours off real art, reduced to a coherent 32-entry palette |
 | `tools/selftest.py` | the reference chain alone, no GPU: 19 colours out, all on-palette |
+| sub-pixel offset | `./check.sh motion` — 2 of 8 quarter-pixel steps change the view with it off, 8 of 8 with it on |
+| performance | `./check.sh bench` — 2.54 ms/frame at 320x180 with everything on; the look itself below the noise floor |
+| the Oklab precompute | 1080p: the look went 2.37 ms → 0.79 ms, and the oracle still reports 99.92% |
+| mask pass scaling | +0.70 ms at 6 objects, +0.66 ms at 300, +1.51 ms at 1200 |
 
 `./check.sh selftest` needs no GPU, no Godot and no network. `./check.sh
 oracle` needs Godot and is the one that matters most.
 
+## Two measurements that were wrong before they were right
+
+Worth recording, because both produced confident, plausible, meaningless
+numbers.
+
+**Wall clock with vsync on.** Every configuration came back at 16.670 ms and
+the tool reported that the entire look costs 0.002 ms. That is not a
+measurement of the look, it is a measurement of 60Hz.
+
+**`viewport_get_measured_render_time_gpu`.** Returns a flat 0.0000 on this
+Metal backend. The API exists, compiles, runs, and is not implemented — so
+the second version of the bench reported zeros for everything with no error
+anywhere.
+
+The number that finally meant something was wall clock with vsync explicitly
+disabled, `Engine.max_fps = 0`, a 30-frame warm-up to get shader variant
+compilation out of the timed window, and a `--res` override so the per-pixel
+cost could be amplified above the noise floor.
+
 ## Not verified
 
-- **Camera snapping in motion.** `pixel_camera.gd` snaps to whole pixels, and
-  the arithmetic is right, but every test so far is a still frame. The failure
-  it prevents — crawling, shimmering edges — only appears while the camera
-  moves, so it has not actually been observed working. Needs a moving-camera
-  test, and the comparison to make is `--no-snap` against snapped, in motion.
-- **Sub-pixel camera offset.** Snapping fixes shimmer by making the camera move
-  in visible steps. The technique that gets smooth motion back — snap the
-  camera, pass the remainder to the upscale blit — is not implemented.
-- **Performance.** The palette search is a loop over 32 entries per pixel, and
-  the mask pass renders the scene a second time. At 320x180 on an M5 neither
-  registered, and neither has been measured on anything slower or in a scene
-  with real geometry counts.
-- **Anything at scale.** The demo is six primitives. No textured models, no
-  transparency, no particles, no animated characters.
+- **Perceived smoothness.** `./check.sh motion` proves the displayed image
+  changes on every quarter-pixel step, which is the mechanism. Whether it
+  *looks* smooth to a person at speed is not something a pixel diff can answer
+  and has not been judged by eye at play speed.
+- **Anything at scale.** The demo is six primitives plus a synthetic load of
+  identical boxes. No textured models, no transparency, no particles, no
+  animated characters, no real level.
+- **Anything but an M5.** All numbers are from one machine with a very fast
+  GPU. The palette loop is the part that would hurt first on weaker hardware.
+- **Non-integer window sizes.** `zoom` floors to a whole number, so a window
+  smaller than the frame or an awkward aspect will letterbox rather than
+  scale. Not exercised.
 
 ## Known sharp edges
 

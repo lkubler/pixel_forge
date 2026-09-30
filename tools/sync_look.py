@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Copy the look into the Godot project, so there is one of it and not two.
+
+Godot cannot read above res://, so the runtime needs its own copy of the look
+file and the palette LUT. A copy that anyone might edit is two looks waiting
+to disagree, which is precisely the failure this repo exists to prevent -- so
+the copy is generated, stamped, and overwritten every time.
+
+  python3 tools/sync_look.py [--look look/default.json]
+"""
+
+import argparse
+import json
+import os
+import shutil
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--look", default=os.path.join(ROOT, "look", "default.json"))
+    ap.add_argument("--godot", default=os.path.join(ROOT, "godot"))
+    args = ap.parse_args()
+
+    with open(args.look) as f:
+        look = json.load(f)
+
+    dest = os.path.join(args.godot, "look")
+    os.makedirs(dest, exist_ok=True)
+
+    look["_generated"] = ("copied from %s by tools/sync_look.py -- edit that file, not this one"
+                          % os.path.relpath(args.look, ROOT))
+
+    rigsrc = os.path.join(os.path.dirname(os.path.abspath(args.look)), "rigs")
+    rigdest = os.path.join(dest, "rigs")
+    os.makedirs(rigdest, exist_ok=True)
+    for r in sorted(os.listdir(rigsrc)):
+        if r.endswith(".json"):
+            shutil.copyfile(os.path.join(rigsrc, r), os.path.join(rigdest, r))
+    print("rigs   -> %s (%d)" % (os.path.relpath(rigdest, ROOT), len(os.listdir(rigdest))))
+
+    # Inline the palette INTO the synced look, rather than copying a LUT
+    # texture next to it. A PNG has to go through Godot's importer, which
+    # generates mipmaps, "fixes" alpha borders and may or may not tag the file
+    # sRGB -- every one of those quietly rewrites palette entries, and the
+    # shader reads the result one exact texel at a time. Numbers in a JSON
+    # file cannot be reinterpreted by an importer.
+    pal_ref = look["quantize"]["palette"]
+    pal_path = pal_ref if os.path.isabs(pal_ref) else os.path.join(
+        os.path.dirname(os.path.abspath(args.look)), pal_ref)
+    with open(pal_path) as f:
+        look["quantize"]["palette_colors"] = json.load(f)["colors"]
+
+    with open(os.path.join(dest, "look.json"), "w") as f:
+        json.dump(look, f, indent=2)
+    print("look   -> %s (%d palette colours inlined)"
+          % (os.path.relpath(os.path.join(dest, "look.json"), ROOT),
+             len(look["quantize"]["palette_colors"])))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,12 +1,15 @@
 {
   "name": "isometric",
-  "note": "True 2:1 game isometric. 30 degrees is the picture-book isometric; 35.264 is the mathematical one and does NOT land on a 2:1 pixel grid. Use 30 unless you know why you want otherwise.",
-  "projection": "ortho",
+  "note": "True 2:1 game isometric. 30 degrees is the picture-book one; 35.264 is the mathematical one and does NOT land on a 2:1 pixel grid.",
   "elevation_deg": 30.0,
   "azimuth_deg": 45.0,
   "roll_deg": 0.0,
-  "frame_px": [384, 384],
-  "depth_near": 0.0,
-  "depth_far": 32.0,
-  "snap": "pixel"
+  "frame_px": [
+    384,
+    216
+  ],
+  "distance": 20.0,
+  "depth_far": 64.0,
+  "snap": true,
+  "_convention": "Godot: elevation is pitch DOWN toward the scene, azimuth is yaw. Applied as rotation_degrees = (-elevation, azimuth, roll). Godot's camera looks down its own -Z with no rotation, so elevation 0 is already horizontal -- unlike Blender, where it would be 90."
 }

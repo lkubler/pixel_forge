@@ -34,7 +34,7 @@
     "enabled": true,
     "depth_threshold": 0.004,
     "normal_threshold": 0.55,
-    "darken_L": 0.18,
+    "darken_L": 0.34,
     "_note": "Edges come from the depth and normal passes, found at the FINAL resolution -- an outline found before downsampling is an outline that gets averaged away. darken_L steps down in Oklab lightness and then re-snaps, so an outline is always a colour already in the palette."
   },
 

@@ -1,4 +1,4 @@
-// Oklab, shared by the sprite and post shaders.
+// Oklab, shared by every shader in the look.
 // Same arithmetic as tools/color.py -- if one of them changes, both change,
 // or the runtime stops agreeing with the bake and nobody can tell which is
 // right by looking.

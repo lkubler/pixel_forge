@@ -1,0 +1,105 @@
+class_name PixelPost
+extends Node3D
+## The look, applied to the frame. Owns the full-screen quad and the mask pass.
+##
+## Two things live here because they have to happen together: the quad that
+## runs shaders/pixel_post.gdshader, and the second viewport that renders ONLY
+## the objects allowed to have outlines. The shader reads that viewport's alpha
+## to decide whether a detected edge is drawn, which is what makes outlines a
+## per-asset decision rather than a global one.
+
+const OUTLINE_LAYER := 2
+
+@export var outlines_enabled: bool = true
+@export var quantize_enabled: bool = true
+@export var debug_mode: int = 0
+
+var _look: Look
+var _mat: ShaderMaterial
+var _mask_viewport: SubViewport
+var _mask_camera: Camera3D
+var _camera: Camera3D
+
+var _frame: Vector2i
+
+func setup(look: Look, camera: Camera3D, frame: Vector2i) -> void:
+	_look = look
+	_camera = camera
+	_frame = frame
+	_build_mask_pass()
+	_build_quad()
+	push_uniforms()
+
+func _build_mask_pass() -> void:
+	# Shares the main World3D, so there is one scene and no duplicated
+	# geometry to keep in step -- only a second camera looking at it through a
+	# cull mask. transparent_bg is what makes the result a MASK: anything this
+	# camera can see is opaque, everything else stays at alpha 0.
+	_mask_viewport = SubViewport.new()
+	_mask_viewport.world_3d = get_viewport().world_3d
+	_mask_viewport.own_world_3d = false
+	_mask_viewport.transparent_bg = true
+	_mask_viewport.size = _frame
+	_mask_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_mask_viewport.msaa_3d = Viewport.MSAA_DISABLED
+	_mask_viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+	add_child(_mask_viewport)
+
+	_mask_camera = Camera3D.new()
+	_mask_camera.cull_mask = 1 << (OUTLINE_LAYER - 1)
+	_mask_camera.current = true
+	_mask_viewport.add_child(_mask_camera)
+
+func _build_quad() -> void:
+	var quad := QuadMesh.new()
+	quad.size = Vector2(2.0, 2.0)
+
+	_mat = ShaderMaterial.new()
+	_mat.shader = load("res://shaders/pixel_post.gdshader")
+	_mat.set_shader_parameter("palette_tex", _look.palette)
+	_mat.set_shader_parameter("mask_tex", _mask_viewport.get_texture())
+
+	var mi := MeshInstance3D.new()
+	mi.mesh = quad
+	mi.material_override = _mat
+	# The quad is placed in clip space by the vertex shader, so its real AABB
+	# is meaningless and Godot's culler will throw it away from most angles.
+	# Ignoring culling entirely is the fix; a huge custom AABB only postpones
+	# the problem to a bigger scene.
+	mi.extra_cull_margin = 16384.0
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_camera.add_child(mi)
+
+func push_uniforms() -> void:
+	var q: Dictionary = _look.quantize()
+	var o: Dictionary = _look.outline()
+	var vp := Vector2(_frame)
+	_mat.set_shader_parameter("palette_size", _look.palette_size)
+	_mat.set_shader_parameter("posterize_levels", int(q.get("posterize_levels", 6)))
+	_mat.set_shader_parameter("quantize_enabled", quantize_enabled)
+	_mat.set_shader_parameter("outlines_enabled", outlines_enabled and bool(o.get("enabled", true)))
+	_mat.set_shader_parameter("mask_enabled", true)
+	_mat.set_shader_parameter("debug_mode", debug_mode)
+	_mat.set_shader_parameter("normal_threshold", float(o.get("normal_threshold", 0.55)))
+	_mat.set_shader_parameter("outline_darken", float(o.get("darken_L", 0.18)))
+	_mat.set_shader_parameter("texel", Vector2(1.0 / vp.x, 1.0 / vp.y))
+	# depth_threshold in the look file is a fraction of the rig's depth range;
+	# the shader works in view-space units, so it is converted here rather than
+	# leaving two different meanings for one name.
+	_mat.set_shader_parameter("depth_threshold",
+		float(o.get("depth_threshold", 0.004)) * float(_camera.far))
+
+func _process(_delta: float) -> void:
+	if _mask_camera and _camera:
+		_mask_camera.global_transform = _camera.global_transform
+		_mask_camera.projection = _camera.projection
+		_mask_camera.size = _camera.size
+		_mask_camera.near = _camera.near
+		_mask_camera.far = _camera.far
+
+static func set_outlined(node: GeometryInstance3D, on: bool) -> void:
+	## Per-asset outline control, which is the whole reason for the mask pass.
+	if on:
+		node.layers |= 1 << (OUTLINE_LAYER - 1)
+	else:
+		node.layers &= ~(1 << (OUTLINE_LAYER - 1))

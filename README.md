@@ -1,94 +1,96 @@
 # pixel_forge
 
-A pixel art pipeline that starts in 3D. Model rough shapes in Blender,
-photograph them through a fixed look, get sprites that are on-palette,
-outlined, lit and consistent — across scenes, across perspectives, and across
-games.
+A Godot 4 render pipeline that makes a **3D game look like pixel art**, in real
+time. Build in 3D — real geometry, real lights, real shadows, real collision —
+and photograph it through a fixed look on the way to the screen.
 
-Built after `greenhouse_idle`, where the art was the bottleneck.
+Built after `greenhouse_idle`, where hand-drawn art was the bottleneck.
 
 ```
-    .blend ──► bake.py ──► diffuse / normal / depth ──► quantize.py ──► sprite
-   geometry     camera          raw passes              palette snap    on-palette
-   materials    lights          supersampled            outline         binary alpha
-                               (Blender)                (stdlib python)
-
-                            look/default.json
-                    read by both ends, and by the checker
+   3D scene ──► rendered at 320x180 ──► pixel_post.gdshader ──► screen
+   Forward+     ortho, pixel-snapped     outline  (depth + normals)
+   real lights  MSAA/TAA/AA all off      posterize (Oklab bands)
+   real shadows                          palette   (nearest in Oklab)
+                                         ▲
+                                  look/default.json
+                    read by the shader, the reference and the checker
 ```
 
-## The thing that is actually being bought
-
-Not "3D means I don't have to be good at art." A bad blockout renders to bad
-pixel art, and the model still has to be built. What a pipeline buys is four
-things a sprite folder cannot:
+## What this buys over drawing sprites
 
 - **Coherence by construction.** One palette, one light rig, one set of render
-  rules, in one file, applied to everything. `greenhouse_idle`'s 84 hand-drawn
-  sprites contain **24,611 distinct colours**, with 48% of pixels outside the
-  top 16 — measured with `./check.sh palette`. That is not a criticism of the
-  drawings; it is what happens to any hand-drawn set without a palette to
-  answer to.
-- **Lighting that is free and correct.** Depth and normals come out of the
-  render for nothing. A sprite that ships its own normal map takes a dynamic
-  light in Godot and shades correctly, from any angle, without anyone drawing
-  a second frame.
-- **Perspective as a parameter.** The same scene renders side-on, isometric or
-  three-quarter by naming a different rig. The cost of changing your mind
-  about the camera stops being "redraw everything".
-- **A look that outlives the game.** The look file is not a project asset. Two
-  games sharing `look/default.json` look related even with no asset in common.
+  rules, in one file, applied to everything on screen. `greenhouse_idle`'s 84
+  hand-drawn sprites contain **24,611 distinct colours**, 48% of pixels outside
+  the top 16 — measured with `./check.sh palette`. Not a criticism of the
+  drawings; it is what happens to any hand-drawn set with no palette to answer
+  to.
+- **Lighting and shadows for free, and correct.** Move a light at runtime and
+  every object agrees about where the shade falls. No sprite can do that.
+- **Perspective as a flag.** `--rig isometric` renders the same scene from a
+  different camera at a different resolution. Changing your mind about the
+  camera stops costing a redraw.
+- **Per-asset art direction.** Outlines are enabled per object, at runtime, via
+  a render layer — `PixelPost.set_outlined(node, false)`. A distant backdrop
+  can opt out of an outline that would drag it forward.
+- **A look that outlives the game.** `look/default.json` is not a project
+  asset. Two games sharing it look related with no asset in common.
 
-## The two architectures, and which one this is
+## Two hard constraints
 
-There are two ways to do 3D-derived pixel art, and they are not variations —
-they are different games.
+**Forward+ only.** `hint_normal_roughness_texture` does not compile under the
+Mobile or Compatibility renderers — it resolves to a buffer they never write.
+Without normals there is no crease detection, so outlines degrade to silhouette
+only. `greenhouse_idle` runs on GL Compatibility; this cannot.
 
-**Real time.** Build the game in 3D, render into a small buffer, quantize the
-composited frame every frame. This is what the Red Giraffe videos do, in
-Unity. Full camera freedom, real shadows, no bake step. It also means your
-game is a 3D game — physics, collision and tooling all move into 3D, which for
-a Noita-style side view is a large bet to place before the game exists.
-
-**Baked.** Render sprites offline, ship 2D. Godot stays 2D, the simulation
-stays 2D, load is zero at runtime, and the output is inspectable files you can
-touch up in Aseprite. The cost is that the camera is chosen at bake time.
-
-**This repo bakes** — and then claws back most of what baking usually loses, by
-shipping the normal and depth passes alongside the sprite. Lighting stays
-dynamic at runtime because the sprite knows which way its surfaces face. Only
-the *camera* is baked, and re-baking is a command, not a week.
+**The post-process must be a spatial shader on a full-screen quad**, not a
+`canvas_item` shader on a `ColorRect`. Depth and normals exist only in the 3D
+pass. A 2D shader can quantize but can never draw an outline.
 
 ## Using it
 
 ```sh
-./check.sh selftest                          # prove the chain, no Blender needed
-./check.sh palette ../greenhouse_idle/sprites    # what is this art made of
-./check.sh reduce 32 ../greenhouse_idle/sprites  # ...turn it into a palette
-./check.sh bake scene.blend side_on shed     # Blender: render the passes
-./check.sh quantize out/raw/shed             # ...and turn them into a sprite
-./check.sh normals  out/raw/shed side_on     # ...and a Godot-ready normal map
-./check.sh look out/shed.png                 # does it obey the look
+./check.sh run                     # play the demo
+./check.sh shot /tmp/a.png         # a picture of it, checked against the look
+./check.sh shot /tmp/a.png --rig isometric
+./check.sh rigs                    # every rig, one shot each, all checked
+./check.sh debug edges             # what the outline pass is finding
+./check.sh debug mask              # which objects are allowed one
+./check.sh oracle                  # does the GLSL still agree with the python
+./check.sh zoom /tmp/a.png 160 60 100 70    # look at a detail, nearest-neighbour
 ```
 
-`./check.sh look` is the one to wire into a build. It is the `art_check` of
-this repo: it takes any PNG, from any source, and says whether it belongs in
-the game — off-palette colours with their nearest legal neighbour, soft alpha,
-and the 2x-export trap where a file is secretly a blow-up of a smaller drawing.
+`./check.sh debug` is the one to reach for when a frame looks wrong. An outline
+that fails to appear has four candidate causes — no depth, no normals, no mask,
+or a threshold — and each view rules out one of them in one screenshot.
+
+## The look is written twice, on purpose
+
+`tools/quantize.py` and `godot/shaders/pixel_post.gdshader` implement the same
+rules in two languages. The Python one is slow and testable; the GLSL one is
+fast and runs where nothing can be asserted about it.
+
+`./check.sh oracle` renders the unquantized frame, pushes it through the Python
+chain, and diffs the result against the shader's own output. Currently
+**99.92% of pixels identical** — the rest are band-boundary rounding, where the
+GPU rounds in float and the reference rounds an 8-bit screenshot.
+
+Two implementations of one rule drift, and drift here is invisible: both halves
+keep producing plausible pixel art, just not the *same* pixel art. That check
+is the only thing standing between you and finding out months later.
 
 ## Layout
 
 | path | what |
 |---|---|
-| `look/default.json` | the look. Resolution, palette, render rules, light rig |
+| `look/default.json` | the look. Resolution, palette, posterize, outline, light rig |
 | `look/rigs/*.json` | camera rigs. `side_on` is the Noita view |
-| `look/palettes/*` | palettes, as JSON, a strip to look at, and a LUT for shaders |
-| `blender/bake.py` | runs inside Blender, writes the three passes |
-| `tools/*.py` | everything after the render. Stdlib only, no pip |
-| `godot/*.gdshader` | runtime half: normal-mapped lighting, palette post-process |
-| `VERIFY.md` | what has actually been run, and what has not |
+| `look/palettes/*` | palettes as JSON, plus a strip to look at |
+| `godot/` | the Godot 4 project: shaders, runtime scripts, demo scene |
+| `godot/shaders/pixel_post.gdshader` | the look, applied to the frame |
+| `godot/src/pixel_post.gd` | the full-screen quad and the outline mask pass |
+| `godot/src/pixel_camera.gd` | orthographic, snapped to the pixel grid |
+| `tools/*.py` | the reference chain and the checkers. Stdlib only, no pip |
+| `godot/look/` | **generated** by `./check.sh sync`. Never edit |
 
-Nothing in `tools/` imports anything that is not in the standard library. That
-is deliberate: the same files have to run inside Blender's bundled Python,
-which has numpy and no Pillow, and a pipeline that needs a working `pip`
-before it can check a PNG is a pipeline nobody runs on a Sunday.
+Nothing in `tools/` imports outside the standard library — no `pip install`
+stands between you and checking a PNG.

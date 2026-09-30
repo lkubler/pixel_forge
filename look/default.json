@@ -1,0 +1,47 @@
+{
+  "name": "default",
+  "note": "The one file both halves of the pipeline read. Blender renders to it, Godot lights to it, the checker judges against it. Change the look here and nowhere else.",
+
+  "authoring": {
+    "tile_px": 32,
+    "pixels_per_unit": 32,
+    "display_scale": 2,
+    "_note": "pixels_per_unit is the contract with Blender: one Blender unit is one tile. A 3 x 2 unit shed renders to exactly 96 x 64 authoring pixels, and that number is knowable before anything is modelled."
+  },
+
+  "render": {
+    "supersample": 3,
+    "filter_size": 0.01,
+    "view_transform": "Standard",
+    "samples": 64,
+    "_filter_note": "Blender's reconstruction filter defaults to 1.5px and is the single biggest reason 3D-to-pixel-art comes out mushy. At 0.01 a sample lands in one pixel and stays there.",
+    "_view_note": "AgX and Filmic regrade everything on the way out, so an authored colour is not the colour that reaches the PNG and the palette snap has to guess. Standard keeps what was authored."
+  },
+
+  "quantize": {
+    "palette": "palettes/greenhouse_32.json",
+    "alpha_threshold": 128,
+    "dither": "none",
+    "dither_strength": 0.25,
+    "posterize_levels": 6,
+    "reserved": ["#ff00f7", "#00ffff"],
+    "_reserved_note": "Colours that mean something rather than look like something -- greenhouse_idle already uses magenta for the end a leaf is held by and cyan for the end it stands on. They pass the check untouched and the quantizer never pulls them onto the palette. A sentinel that got snapped to the nearest green would fail silently, which is the worst way for it to fail.",
+    "_posterize_note": "Flat shading bands, cut before the palette match. 0 turns it off and gives you free nearest-match, which on any smooth surface comes out as speckle. 5-8 is cel shading; higher approaches a gradient and brings the chatter back.",
+    "_alpha_note": "Binary alpha, always. A soft edge is an off-palette colour that no palette check can catch, because it hides in the coverage rather than the colour."
+  },
+
+  "outline": {
+    "enabled": true,
+    "depth_threshold": 0.004,
+    "normal_threshold": 0.55,
+    "darken_L": 0.18,
+    "_note": "Edges come from the depth and normal passes, found at the FINAL resolution -- an outline found before downsampling is an outline that gets averaged away. darken_L steps down in Oklab lightness and then re-snaps, so an outline is always a colour already in the palette."
+  },
+
+  "light": {
+    "key":  { "elevation_deg": 50, "azimuth_deg": -35, "energy": 3.0, "color": "#fff2d8" },
+    "fill": { "elevation_deg": 10, "azimuth_deg": 145, "energy": 0.8, "color": "#8fa8c8" },
+    "ambient": "#3a4b55",
+    "_note": "The light rig is part of the brand, not part of the scene. Two games lit by this rig look related even when nothing else about them matches -- which is the whole point of keeping it in the look file rather than in a .blend."
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "side_on",
+  "note": "Noita: a wall cut away and looked at straight on. Zero tilt -- the moment elevation is not 0 you are looking at a floor, and the flat 2D collision the genre needs stops agreeing with what is drawn.",
+  "projection": "ortho",
+  "elevation_deg": 0.0,
+  "azimuth_deg": 0.0,
+  "roll_deg": 0.0,
+  "frame_px": [320, 180],
+  "depth_near": 0.0,
+  "depth_far": 16.0,
+  "snap": "pixel"
+}

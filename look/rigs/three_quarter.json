@@ -1,0 +1,12 @@
+{
+  "name": "three_quarter",
+  "note": "The greenhouse view: looking down into a room. 30 degrees reads as a room with a floor while keeping verticals vertical.",
+  "projection": "ortho",
+  "elevation_deg": 30.0,
+  "azimuth_deg": 0.0,
+  "roll_deg": 0.0,
+  "frame_px": [480, 270],
+  "depth_near": 0.0,
+  "depth_far": 24.0,
+  "snap": "pixel"
+}

@@ -1,0 +1,17 @@
+{
+  "_note": "The material library: surface patterns as numbers, because pixel_surface.gdshader generates them rather than sampling image files. Per-game data, like the ramps -- and like the ramps, the machinery that reads it is not.",
+  "_pattern_ids": "0 flat, 1 gravel/grass, 2 plates, 3 bricks, 4 planks, 5 weave",
+  "_feature_note": "feature is in TEXELS, not world units, so it is the same size on screen whatever the rig. At 32 texels per unit a feature of 3 is a 3-pixel speckle and a feature of 8 is a visible tile.",
+
+  "materials": {
+    "grass":    { "pattern": 1, "feature": 3.0,  "contrast": 0.16, "albedo": "#2b6c38", "tint": "#76935e", "tint_mix": 0.45 },
+    "earth":    { "pattern": 1, "feature": 5.0,  "contrast": 0.13, "albedo": "#76502e", "tint": "#987b5d", "tint_mix": 0.35 },
+    "stone":    { "pattern": 3, "feature": 2.5,  "contrast": 0.14, "albedo": "#666c79", "tint": "#ada6b1", "tint_mix": 0.30 },
+    "brick":    { "pattern": 3, "feature": 3.0,  "contrast": 0.18, "albedo": "#9c633b", "tint": "#ba9f86", "tint_mix": 0.30 },
+    "plates":   { "pattern": 2, "feature": 2.5,  "contrast": 0.15, "albedo": "#666c79", "tint": "#31343d", "tint_mix": 0.25 },
+    "wood":     { "pattern": 4, "feature": 2.0,  "contrast": 0.14, "albedo": "#9c633b", "tint": "#6d2d29", "tint_mix": 0.25 },
+    "thatch":   { "pattern": 5, "feature": 3.0,  "contrast": 0.17, "albedo": "#987b5d", "tint": "#b8a896", "tint_mix": 0.40 },
+    "clay":     { "pattern": 1, "feature": 6.0,  "contrast": 0.09, "albedo": "#bf6243", "tint": "#d9ad8f", "tint_mix": 0.25 },
+    "flat":     { "pattern": 0, "feature": 1.0,  "contrast": 0.00, "albedo": "#4a6085", "tint": "#4a6085", "tint_mix": 0.0 }
+  }
+}

@@ -54,6 +54,14 @@ def main():
     with open(pal_path) as f:
         look["quantize"]["palette_colors"] = json.load(f)["colors"]
 
+    mats = os.path.join(os.path.dirname(os.path.abspath(args.look)), "materials.json")
+    if os.path.exists(mats):
+        shutil.copyfile(mats, os.path.join(dest, "materials.json"))
+        with open(mats) as f:
+            print("mats   -> %s (%d materials)"
+                  % (os.path.relpath(os.path.join(dest, "materials.json"), ROOT),
+                     len(json.load(f)["materials"])))
+
     with open(os.path.join(dest, "look.json"), "w") as f:
         json.dump(look, f, indent=2)
     print("look   -> %s (%d palette colours inlined)"

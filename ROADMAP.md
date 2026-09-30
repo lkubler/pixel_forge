@@ -42,7 +42,53 @@ Still open, roughly in order of what they would buy:
 - [ ] **Colour grading by depth beyond haze** — a slight hue rotation with
       distance, not just a fade
 
-## Phase 3 — make it a pipeline rather than a demo
+## Phase 3 — scenes, fast
+
+Surface detail is done: `pixel_surface.gdshader` projects procedural patterns
+from world space at a locked texel density, and `look/materials.json` is the
+library. A surface is a primitive plus a material name -- no UVs, no texture
+imports, no per-object setup. That is the foundation for building scenes
+quickly; what is missing is everything around it.
+
+- [ ] **A prop library.** Kitbashed groups of primitives saved as scenes --
+      a crate, a fence, a doorway, a tree. Composition gets fast when the unit
+      of placement is a prop rather than a box
+- [ ] **A material picker in the editor.** Right now materials are named in
+      code. An inspector-exposed enum on a `PixelMesh` node would make
+      dressing a scene a mouse job
+- [ ] **Image-based patterns alongside procedural ones.** The procedural set
+      covers ground, masonry, planks and cloth. Anything with a specific motif
+      -- a painted sign, a face, a logo -- needs a real texture, sampled at
+      the same locked texel density so it stays crisp
+- [ ] **Blender for anything that is not a primitive**, exported as glTF. The
+      triplanar projection means those models still need no UVs, which is the
+      part that usually makes 3D assets slow
+- [ ] **A colour-script check.** The ramps and the atmosphere already force
+      coherence; a tool that reports which ramps a scene actually uses, and
+      how much of the frame each occupies, would turn "does this scene read"
+      into a measurement
+
+## Phase 4 — water
+
+Wanted: movement, wrinkles. The approach that fits this pipeline:
+
+- [ ] A plane with a surface shader using the same texel lock, so the ripples
+      are made of whole pixels and do not crawl
+- [ ] Two scrolling noise layers at different speeds and thresholds, cut into
+      hard bands rather than blended -- the light "wrinkles" on pixel-art
+      water are a threshold, not a gradient
+- [ ] Shoreline foam from the depth buffer: where the water plane and the
+      geometry behind it are close in depth, a light band. This is the same
+      depth read the outline pass already does
+- [ ] Refraction by offsetting the screen-texture sample below the water line
+- [ ] **Temporal quantisation, and this is the one that matters most.** Pixel
+      art animates at 8-12fps, not 60. Water that scrolls smoothly looks wrong
+      even when every individual frame is perfect pixel art, because the eye
+      reads the smoothness as 3D. Snapping animation time to discrete steps
+      is what makes it read as hand-drawn -- and it belongs in the look file
+      as `animation.fps`, applying to everything that moves, not just water
+
+## Phase 5 — make it a pipeline rather than a demo
 
 - [ ] Split the demo scene from the pipeline. `PixelPost` and `PixelCamera`
       should be a drop-in addon a new project adds, not scripts in a demo

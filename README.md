@@ -37,6 +37,12 @@ Built after `greenhouse_idle`, where hand-drawn art was the bottleneck.
 - **Per-asset art direction.** Outlines are enabled per object, at runtime, via
   a render layer — `PixelPost.set_outlined(node, false)`. A distant backdrop
   can opt out of an outline that would drag it forward.
+- **Surface detail with no UVs.** `pixel_surface.gdshader` projects procedural
+  patterns from world space at a texel density locked to the pixel grid, so
+  one texel is one screen pixel and stays there. A surface is a primitive plus
+  a material name from `look/materials.json` -- grass, brick, planks, plates,
+  thatch. Nothing is unwrapped, nothing is imported, and mortar lines come out
+  exactly one pixel wide.
 - **A look that outlives the game.** `look/default.json` is not a project
   asset. Two games sharing it look related with no asset in common.
 
@@ -124,6 +130,9 @@ is the only thing standing between you and finding out months later.
 | `look/palettes/*` | palettes as JSON, plus a strip to look at |
 | `godot/` | the Godot 4 project: shaders, runtime scripts, demo scene |
 | `godot/shaders/pixel_post.gdshader` | the look, applied to the frame |
+| `godot/shaders/pixel_surface.gdshader` | texel-locked triplanar surface patterns |
+| `look/materials.json` | the material library. Per-game data |
+| `look/palettes/*.ramps.json` | the ramp definitions. Per-game art direction |
 | `godot/src/pixel_post.gd` | the full-screen quad and the outline mask pass |
 | `godot/src/pixel_stage.gd` | the low-res SubViewport and the upscaled blit that carries the sub-pixel offset |
 | `godot/src/pixel_camera.gd` | orthographic, snapped to the pixel grid, keeps the remainder |

@@ -1,0 +1,120 @@
+shader_type spatial;
+render_mode specular_disabled;
+
+// Surface detail that lands on the pixel grid, with no UVs anywhere.
+//
+// Two things make this work, and both come from the camera being orthographic
+// at a fixed scale.
+//
+// TEXEL LOCK. One world unit is always exactly `texels_per_unit` screen
+// pixels, so a pattern evaluated on a world-space grid of that spacing lands
+// one texel per pixel and stays there. This is the same idea as snapping the
+// camera, applied to surfaces: an ordinary texture minifies and magnifies with
+// distance and angle, lands between pixels, and turns to mush that no amount
+// of nearest-neighbour filtering recovers.
+//
+// TRIPLANAR. The pattern is projected from world space along all three axes
+// and blended by the surface normal, so a box, a cylinder and a lathe all take
+// the same material with no unwrapping and no seams. That is what makes a
+// scene buildable out of primitives in minutes: place a shape, name a
+// material, done.
+//
+// The patterns are procedural rather than image files on purpose. They are
+// pixel-locked by construction, they need no import settings to get wrong,
+// and a material library is then just numbers -- which means it lives in the
+// look file with everything else.
+
+uniform vec3 albedo : source_color = vec3(0.5, 0.5, 0.5);
+uniform vec3 tint : source_color = vec3(0.4, 0.4, 0.4);
+uniform float tint_mix : hint_range(0.0, 1.0) = 0.0;
+
+uniform int pattern = 0;          // 0 flat 1 gravel 2 plates 3 bricks 4 planks 5 weave
+uniform float texels_per_unit = 32.0;
+uniform float feature = 3.0;      // feature size, in texels
+uniform float contrast : hint_range(0.0, 0.5) = 0.10;
+uniform float seed = 0.0;
+
+varying vec3 world_pos;
+varying vec3 world_normal;
+
+void vertex() {
+	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+}
+
+float hash21(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21) + seed);
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+
+float value_noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash21(i), hash21(i + vec2(1, 0)), f.x),
+			   mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), f.x), f.y);
+}
+
+float pattern_at(vec2 t) {
+	// t is in TEXELS, already whole numbers -- see the note about the lock.
+	if (pattern == 1) {
+		// gravel / grass: two octaves, the finer one at one texel so there is
+		// always something happening at the pixel level
+		return value_noise(t / feature) * 0.65 + hash21(t) * 0.35;
+	} else if (pattern == 2) {
+		// plates: panel seams with a rivet at each corner
+		vec2 cell = t / (feature * 4.0);
+		vec2 g = abs(fract(cell) - 0.5);
+		float seam = step(0.46, max(g.x, g.y));
+		float rivet = step(length(fract(cell) - 0.5) * 2.0, 0.12);
+		return 0.55 - seam * 0.35 + rivet * 0.3 + hash21(t) * 0.08;
+	} else if (pattern == 3) {
+		// bricks: every other row offset by half a brick
+		vec2 b = vec2(feature * 4.0, feature * 2.0);
+		float row = floor(t.y / b.y);
+		vec2 c = vec2(t.x + mod(row, 2.0) * b.x * 0.5, t.y) / b;
+		vec2 g = abs(fract(c) - 0.5);
+		float mortar = step(0.44, max(g.x, g.y));
+		return 0.6 - mortar * 0.4 + hash21(floor(c)) * 0.2;
+	} else if (pattern == 4) {
+		// planks: long grain along x, a dark line between boards
+		float board = floor(t.y / (feature * 3.0));
+		float edge = step(0.9, fract(t.y / (feature * 3.0)));
+		return 0.6 + value_noise(vec2(t.x / (feature * 6.0), board * 7.0)) * 0.3
+			 - edge * 0.35;
+	} else if (pattern == 5) {
+		// weave / thatch: alternating short strokes
+		vec2 c = floor(t / feature);
+		float dir = mod(c.x + c.y, 2.0);
+		float s = mix(fract(t.x / feature), fract(t.y / feature), dir);
+		return 0.5 + (s - 0.5) * 0.7;
+	}
+	return 0.5;
+}
+
+void fragment() {
+	// Sharpened triplanar weights. A soft blend smears two projections
+	// together over a wide band, and a smeared pattern is exactly the mush
+	// this whole shader exists to avoid.
+	vec3 n = abs(normalize(world_normal));
+	n = pow(n, vec3(8.0));
+	n /= (n.x + n.y + n.z);
+
+	// THE LOCK: the world position, floored onto the texel grid. Everything
+	// downstream reads whole texel coordinates, so a pattern feature can only
+	// begin and end on a pixel boundary.
+	vec3 t = floor(world_pos * texels_per_unit);
+
+	float v = pattern_at(t.zy) * n.x
+			+ pattern_at(t.xz) * n.y
+			+ pattern_at(t.xy) * n.z;
+
+	// The pattern moves LIGHTNESS, and mostly lightness. The posterize step
+	// downstream cuts lightness into bands, so detail expressed that way
+	// becomes real pattern in the final image instead of being averaged off.
+	vec3 c = mix(albedo, tint, clamp(v * tint_mix, 0.0, 1.0));
+	ALBEDO = c * (1.0 + (v - 0.5) * 2.0 * contrast);
+	ROUGHNESS = 1.0;
+	METALLIC = 0.0;
+}

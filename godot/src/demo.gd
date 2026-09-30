@@ -16,6 +16,7 @@ const RIG_ORDER := ["side_on", "three_quarter", "isometric"]
 const DEBUG_NAMES := ["look", "edges", "depth", "normals", "mask", "lit"]
 
 var look: Look
+var mats: Materials
 var stage: PixelStage
 var args: Dictionary
 var _rig_index := 0
@@ -24,6 +25,7 @@ var _hud: Label
 func _ready() -> void:
 	args = _args()
 	look = Look.new()
+	mats = Materials.new(look)
 	_rig_index = maxi(0, RIG_ORDER.find(String(args.get("rig", "side_on"))))
 	_build(RIG_ORDER[_rig_index])
 
@@ -111,54 +113,61 @@ func _build_lights() -> void:
 		-float(l["fill"]["elevation_deg"]), float(l["fill"]["azimuth_deg"]), 0.0)
 	stage.world.add_child(fill)
 
-func _mat(c: Color) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = c
-	m.roughness = 1.0
-	m.metallic = 0.0
-	m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-	return m
-
-func _put(mesh: Mesh, pos: Vector3, c: Color, outlined: bool = true) -> MeshInstance3D:
+func _put(mesh: Mesh, pos: Vector3, material: String, outlined: bool = true) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
-	mi.material_override = _mat(c)
+	mi.material_override = mats.get_material(material)
 	mi.position = pos
 	stage.world.add_child(mi)
 	PixelPost.set_outlined(mi, outlined)
 	return mi
 
 func _build_scene() -> void:
+	# Every surface here is a primitive plus a material NAME. No UVs, no
+	# textures, no per-object setup -- which is the point being demonstrated
+	# as much as the look is.
 	var ground := BoxMesh.new()
 	ground.size = Vector3(20, 1, 8)
-	_put(ground, Vector3(0, -0.5, 0), Color(0.36, 0.42, 0.28))
+	_put(ground, Vector3(0, -0.5, 0), "grass")
+
+	var earth := BoxMesh.new()
+	earth.size = Vector3(20, 2, 8)
+	_put(earth, Vector3(0, -2.0, 0), "earth")
 
 	var step := BoxMesh.new()
 	step.size = Vector3(3, 1, 6)
 	for i in 3:
 		_put(step, Vector3(-6.0 + float(i) * 0.6, 0.5 + float(i), -1.5 - float(i) * 0.4),
-			Color(0.45, 0.36, 0.26))
+			"brick")
 
 	var ball := SphereMesh.new()
 	ball.radius = 1.0
 	ball.height = 2.0
-	_put(ball, Vector3(1.6, 1.0, 1.0), Color(0.62, 0.30, 0.26))
+	_put(ball, Vector3(1.6, 1.0, 1.0), "clay")
 
 	var post_mesh := CylinderMesh.new()
 	post_mesh.top_radius = 0.22
 	post_mesh.bottom_radius = 0.22
 	post_mesh.height = 3.0
-	_put(post_mesh, Vector3(-1.2, 1.5, 1.6), Color(0.50, 0.40, 0.30))
+	_put(post_mesh, Vector3(-1.2, 1.5, 1.6), "wood")
+
+	var crate := BoxMesh.new()
+	crate.size = Vector3(1.2, 1.2, 1.2)
+	_put(crate, Vector3(3.4, 0.6, 1.4), "plates")
+
+	var roof := BoxMesh.new()
+	roof.size = Vector3(5, 0.5, 5)
+	_put(roof, Vector3(-5.0, 4.0, -1.0), "thatch")
 
 	# Deliberately NOT outlined -- what the mask pass exists to prove.
 	var haze := BoxMesh.new()
 	haze.size = Vector3(24, 10, 0.5)
-	_put(haze, Vector3(0, 4.0, -5.0), Color(0.30, 0.36, 0.44), false)
+	_put(haze, Vector3(0, 4.0, -5.0), "flat", false)
 
 	var torus := TorusMesh.new()
 	torus.inner_radius = 0.35
 	torus.outer_radius = 0.8
-	_put(torus, Vector3(4.2, 1.2, 0.8), Color(0.72, 0.62, 0.34))
+	_put(torus, Vector3(4.2, 1.2, 0.8), "stone")
 
 # --- the window that stays open -------------------------------------------
 
@@ -342,7 +351,7 @@ func _add_load(n: int) -> void:
 	rng.seed = 12345
 	for i in n:
 		_put(mesh, Vector3(rng.randf_range(-9, 9), rng.randf_range(0.3, 6),
-			rng.randf_range(-3, 3)), Color(0.5, 0.42, 0.3), i % 2 == 0)
+			rng.randf_range(-3, 3)), "stone", i % 2 == 0)
 
 func _motion() -> void:
 	## Does sub-pixel offset do anything? Pan by a quarter of a pixel per step

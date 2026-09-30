@@ -21,13 +21,26 @@ uniform sampler2D palette_tex : filter_nearest;
 uniform sampler2D palette_oklab_tex : filter_nearest;
 
 uniform int palette_size = 32;
-uniform int posterize_levels = 6;
+uniform int posterize_levels = 8;
+uniform vec2 posterize_range = vec2(0.0, 1.0);
 uniform bool quantize_enabled = true;
 uniform bool outlines_enabled = true;
 uniform bool mask_enabled = true;
 uniform float depth_threshold = 0.05;
 uniform float normal_threshold = 0.55;
 uniform float outline_darken = 0.18;
+uniform float hue_shift = 0.0;
+uniform float shadow_hue_rad = 4.85;
+uniform float light_hue_rad = 1.43;
+uniform float chroma_boost = 1.0;
+
+uniform bool atmosphere_enabled = false;
+uniform vec3 atmosphere_lab = vec3(0.55, -0.02, -0.06);
+uniform float atmosphere_start = 0.2;
+uniform float atmosphere_end = 0.8;
+uniform float atmosphere_strength = 0.5;
+uniform float depth_range = 64.0;
+
 uniform int debug_mode = 0;  // 0 look, 1 edges, 2 depth, 3 normals, 4 mask, 5 lit
 uniform vec2 texel = vec2(0.003125, 0.0055555556);  // 1/320, 1/180 -- written out because a uniform default must be a literal, not an expression
 
@@ -115,13 +128,33 @@ void fragment() {
 		// the lit frame, untouched -- what the look is being applied TO
 	} else if (quantize_enabled) {
 		vec3 lab = pf_srgb_to_oklab(srgb);
+
+		if (hue_shift > 0.0 || chroma_boost != 1.0) {
+			lab = pf_hue_shift(lab, shadow_hue_rad, light_hue_rad, hue_shift, chroma_boost);
+		}
+		if (atmosphere_enabled) {
+			// Before the bands are cut, not after. Fading a frame that has
+			// already been quantized just lifts whole flat regions onto a
+			// different palette entry at once, so the distance reads as a
+			// series of paper cutouts instead of as air.
+			float d = view_depth(SCREEN_UV, INV_PROJECTION_MATRIX) / depth_range;
+			float f = smoothstep(atmosphere_start, atmosphere_end, d) * atmosphere_strength;
+			lab = mix(lab, atmosphere_lab, f);
+		}
 		if (posterize_levels > 0) {
 			// Flat bands BEFORE the palette match. Free nearest-match across a
 			// smooth gradient is chaotic -- two neighbours a hair apart fall
 			// either side of a decision boundary and land on different entries,
 			// so a curved surface comes out speckled instead of shaded.
+			// Bands spent across the range the IMAGE occupies, not across all
+			// possible lightness. Cutting 0..1 when the frame lives in
+			// 0.42..0.53 puts almost every band where there is nothing to
+			// separate, and the result is one flat colour per object.
 			float n = float(posterize_levels);
-			lab.x = round(lab.x * n) / n;
+			float lo = posterize_range.x;
+			float hi = max(posterize_range.y, lo + 0.001);
+			float t = clamp((lab.x - lo) / (hi - lo), 0.0, 1.0);
+			lab.x = lo + (round(t * n) / n) * (hi - lo);
 		}
 		if (edge) {
 			lab.x = max(0.0, lab.x - outline_darken);

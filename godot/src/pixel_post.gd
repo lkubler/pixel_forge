@@ -14,6 +14,7 @@ const OUTLINE_LAYER := 2
 @export var quantize_enabled: bool = true
 @export var debug_mode: int = 0
 @export var mask_enabled: bool = true
+@export var atmosphere_enabled: bool = true
 
 var _look: Look
 var _mat: ShaderMaterial
@@ -77,7 +78,9 @@ func push_uniforms() -> void:
 	var o: Dictionary = _look.outline()
 	var vp := Vector2(_frame)
 	_mat.set_shader_parameter("palette_size", _look.palette_size)
-	_mat.set_shader_parameter("posterize_levels", int(q.get("posterize_levels", 6)))
+	_mat.set_shader_parameter("posterize_levels", int(q.get("posterize_levels", 8)))
+	var pr: Array = q.get("posterize_range", [0.0, 1.0])
+	_mat.set_shader_parameter("posterize_range", Vector2(float(pr[0]), float(pr[1])))
 	_mat.set_shader_parameter("quantize_enabled", quantize_enabled)
 	_mat.set_shader_parameter("outlines_enabled", outlines_enabled and bool(o.get("enabled", true)))
 	_mat.set_shader_parameter("mask_enabled", mask_enabled)
@@ -85,6 +88,22 @@ func push_uniforms() -> void:
 	_mat.set_shader_parameter("normal_threshold", float(o.get("normal_threshold", 0.55)))
 	_mat.set_shader_parameter("outline_darken", float(o.get("darken_L", 0.18)))
 	_mat.set_shader_parameter("texel", Vector2(1.0 / vp.x, 1.0 / vp.y))
+
+	var st: Dictionary = _look.data.get("stylize", {})
+	_mat.set_shader_parameter("hue_shift", float(st.get("hue_shift", 0.0)))
+	_mat.set_shader_parameter("chroma_boost", float(st.get("chroma_boost", 1.0)))
+	_mat.set_shader_parameter("shadow_hue_rad", deg_to_rad(float(st.get("shadow_hue_deg", 278.0))))
+	_mat.set_shader_parameter("light_hue_rad", deg_to_rad(float(st.get("light_hue_deg", 82.0))))
+
+	var at: Dictionary = _look.data.get("atmosphere", {})
+	_mat.set_shader_parameter("atmosphere_enabled",
+		atmosphere_enabled and bool(at.get("enabled", false)))
+	_mat.set_shader_parameter("atmosphere_lab",
+		Look.srgb_to_oklab(Look.color_of(String(at.get("color", "#4a6085")))))
+	_mat.set_shader_parameter("atmosphere_start", float(at.get("start", 0.2)))
+	_mat.set_shader_parameter("atmosphere_end", float(at.get("end", 0.8)))
+	_mat.set_shader_parameter("atmosphere_strength", float(at.get("strength", 0.5)))
+	_mat.set_shader_parameter("depth_range", float(_camera.far))
 	# depth_threshold in the look file is a fraction of the rig's depth range;
 	# the shader works in view-space units, so it is converted here rather than
 	# leaving two different meanings for one name.

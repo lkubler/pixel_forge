@@ -19,15 +19,35 @@
   },
 
   "quantize": {
-    "palette": "palettes/greenhouse_32.json",
+    "palette": "palettes/stylized.json",
     "alpha_threshold": 128,
     "dither": "none",
     "dither_strength": 0.25,
-    "posterize_levels": 6,
+    "posterize_levels": 8,
+    "posterize_range": [0.10, 0.60],
     "reserved": ["#ff00f7", "#00ffff"],
     "_reserved_note": "Colours that mean something rather than look like something -- greenhouse_idle already uses magenta for the end a leaf is held by and cyan for the end it stands on. They pass the check untouched and the quantizer never pulls them onto the palette. A sentinel that got snapped to the nearest green would fail silently, which is the worst way for it to fail.",
-    "_posterize_note": "Flat shading bands, cut before the palette match. 0 turns it off and gives you free nearest-match, which on any smooth surface comes out as speckle. 5-8 is cel shading; higher approaches a gradient and brings the chatter back.",
+    "_posterize_note": "Flat shading bands, cut before the palette match. 0 turns it off and gives free nearest-match, which on any smooth surface comes out as speckle.",
+    "_range_note": "posterize_range is where the bands are SPENT, and getting it wrong is the difference between cel shading and a flat colour. Measured on the demo: 80% of the frame sits between L 0.42 and 0.53 -- so bands cut across the whole 0..1 range put seven of eight of them where there is no image, and the scene collapsed onto one or two colours. It looked like a palette problem and was an arithmetic one. Measure a frame before choosing these two numbers; tools/levels.py prints them.",
     "_alpha_note": "Binary alpha, always. A soft edge is an off-palette colour that no palette check can catch, because it hides in the coverage rather than the colour."
+  },
+
+  "stylize": {
+    "hue_shift": 0.5,
+    "shadow_hue_deg": 278,
+    "light_hue_deg": 82,
+    "chroma_boost": 1.12,
+    "_note": "The same rotation the ramps were built with, applied to the RENDER before it is matched. A renderer darkens a colour by multiplying it, so its shadows are the same hue with less of it -- which the eye reads instantly as 'computer'. Rotating shadows toward the sky and lights toward the sun is most of the difference between rendered and painted, and it has to happen on both sides: build ramps that rotate, then aim the frame at them.",
+    "_pairing": "shadow_hue_deg and light_hue_deg must match palettes/*.ramps.json, or the frame is aimed at hues the palette does not contain and every pixel lands on the nearest wrong thing."
+  },
+
+  "atmosphere": {
+    "enabled": true,
+    "color": "#4a6085",
+    "start": 0.18,
+    "end": 0.75,
+    "strength": 0.5,
+    "_note": "Distance fades toward the sky colour, in Oklab, before the bands are cut. Cheap -- the depth buffer is already being read for outlines -- and it does more for perceived depth than any amount of extra geometry. start/end are fractions of the rig's depth range."
   },
 
   "outline": {
@@ -41,7 +61,11 @@
   "light": {
     "key":  { "elevation_deg": 50, "azimuth_deg": -35, "energy": 3.0, "color": "#fff2d8" },
     "fill": { "elevation_deg": 10, "azimuth_deg": 145, "energy": 0.8, "color": "#8fa8c8" },
+    "sky": "#262d3f",
     "ambient": "#3a4b55",
+    "ambient_energy": 0.30,
+    "rim": { "elevation_deg": -8, "azimuth_deg": 168, "energy": 1.1, "color": "#bcd9ce" },
+    "_contrast_note": "Ambient energy is the setting that decides whether the look has anything to work with. At 1.0 it lifts every shadow into the same narrow band of lightness, the posterize step then has nothing to separate, and the ramps collapse onto two entries -- which looks like a palette problem and is a LIGHTING problem. The quantizer cannot create contrast the render never had.",
     "_note": "The light rig is part of the brand, not part of the scene. Two games lit by this rig look related even when nothing else about them matches -- which is the whole point of keeping it in the look file rather than in a .blend."
   }
 }

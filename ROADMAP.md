@@ -16,18 +16,31 @@ to be wrong are both motion artefacts.
 - [ ] Animated geometry through the outline pass. A rotating object crossing
       the normal threshold may pop its creases on and off between frames
 
-## Phase 2 — the palette becomes a real palette
+## Phase 2 — stylisation
 
-`greenhouse_32` works and is not how pixel artists build one.
+Done: **ramps** (`tools/ramp.py` + `look/palettes/*.ramps.json`), **hue shift**
+on the frame, **depth atmosphere**, **rim light**, and **posterize_range** so
+the bands land where the image actually is.
 
-- [ ] Restructure into **ramps**: ordered runs of 4–6 colours shading one
-      material, hue shifting along the run (warm into light, cool into shadow)
-- [ ] Snap *within* a ramp rather than freely — pick the ramp from the
-      surface, the entry from the shading band. Removes the last chatter, and
-      makes an outline a real step down a ramp instead of an Oklab nudge that
-      sometimes lands on the same colour
-- [ ] Hand-tune a palette for the next game. The previous game's colours
-      should not be the next one's
+Still open, roughly in order of what they would buy:
+
+- [ ] **Per-material ramp selection.** Right now the snap is free across the
+      whole palette. Picking the *ramp* from the surface and only the *step*
+      from the shading would remove the last of the chatter and let an outline
+      be a real step down a ramp instead of an Oklab nudge that sometimes
+      lands on the same colour. Needs a per-object id in a buffer — the same
+      mechanism as the outline mask
+- [ ] **Dithering.** `dither: bayer4` is in the look file and implemented in
+      the reference, not in the shader. Ordered dithering between two ramp
+      steps is what gives a gradient its pixel-art texture instead of a hard
+      band
+- [ ] **Light-aware outlines.** One darkness for every edge is the flattest
+      possible choice. Dark on the shadow side, a light rim on the lit side,
+      none at all where contrast is already high
+- [ ] **Auto posterize_range.** `tools/levels.py` measures a frame and prints
+      the range; nothing yet reads it back automatically per scene
+- [ ] **Colour grading by depth beyond haze** — a slight hue rotation with
+      distance, not just a fade
 
 ## Phase 3 — make it a pipeline rather than a demo
 

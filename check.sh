@@ -122,8 +122,12 @@ motion)
 	;;
 oracle)
 	need_godot
-	"$GODOT" --path "$PROJECT" -- --shot /tmp/pf_lit.png --debug 5 >/dev/null
-	"$GODOT" --path "$PROJECT" -- --shot /tmp/pf_gpu.png --no-outlines >/dev/null
+	# Atmosphere off on both sides: it needs the depth buffer, and the
+	# reference is handed a finished colour frame with no depth in it. What
+	# this check is for is the COLOUR pipeline -- hue shift, banding, snap --
+	# which is where three separate implementations could drift apart.
+	"$GODOT" --path "$PROJECT" -- --shot /tmp/pf_lit.png --debug 5 --no-atmosphere >/dev/null
+	"$GODOT" --path "$PROJECT" -- --shot /tmp/pf_gpu.png --no-outlines --no-atmosphere >/dev/null
 	exec python3 tools/oracle.py --look "$LOOK" --lit /tmp/pf_lit.png --gpu /tmp/pf_gpu.png
 	;;
 look)

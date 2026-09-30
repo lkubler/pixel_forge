@@ -72,10 +72,26 @@ func _build(rig_name: String) -> void:
 	stage.post.quantize_enabled = not args.has("raw")
 	stage.post.outlines_enabled = not args.has("no-outlines")
 	stage.post.debug_mode = int(args.get("debug", 0))
+	stage.post.atmosphere_enabled = not args.has("no-atmosphere")
 	stage.post.push_uniforms()
 
 func _build_lights() -> void:
 	var l: Dictionary = look.light()
+
+	# The environment comes from the LOOK, not from a .tres nobody remembers
+	# editing. Ambient energy in particular belongs here: it decides how much
+	# lightness range the quantizer has to work with, which makes it a look
+	# decision rather than a scene decision.
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Look.color_of(String(l.get("sky", "#262d3f")))
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Look.color_of(l["ambient"])
+	env.ambient_light_energy = float(l.get("ambient_energy", 0.3))
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	var we := WorldEnvironment.new()
+	we.environment = env
+	stage.world.add_child(we)
 	var key := DirectionalLight3D.new()
 	key.light_color = Look.color_of(l["key"]["color"])
 	key.light_energy = float(l["key"]["energy"]) * 0.5

@@ -22,6 +22,10 @@ Everything below was executed on this machine — Godot 4.7.2, Metal, Forward+.
 | performance | `./check.sh bench` — 2.54 ms/frame at 320x180 with everything on; the look itself below the noise floor |
 | the Oklab precompute | 1080p: the look went 2.37 ms → 0.79 ms, and the oracle still reports 99.92% |
 | mask pass scaling | +0.70 ms at 6 objects, +0.66 ms at 300, +1.51 ms at 1200 |
+| ramp generator | 8 ramps, 32 colours, hue rotating toward the sky in shadow and the sun in light |
+| hue shift in both implementations | oracle still agrees at 99.75% with the shift live on both sides |
+| posterize_range | `tools/levels.py` measured the demo at L 0.42–0.53 for 80% of pixels — 8 bands across 0..1 put 7 of them where there was no image |
+| cost of the stylize stages | 320x180 with everything on: 3.61 ms/frame (277 fps), a whole look of 1.19 ms |
 
 `./check.sh selftest` needs no GPU, no Godot and no network. `./check.sh
 oracle` needs Godot and is the one that matters most.

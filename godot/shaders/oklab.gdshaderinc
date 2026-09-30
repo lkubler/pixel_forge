@@ -33,3 +33,24 @@ vec3 pf_oklab_to_srgb(vec3 lab) {
 		dot(c, vec3(-1.2684380046, 2.6097574011, -0.3413193965)),
 		dot(c, vec3(-0.0041960863, -0.7034186147, 1.7076147010)))), 0.0, 1.0);
 }
+
+const float PF_TAU = 6.28318530718;
+
+vec3 pf_hue_shift(vec3 lab, float shadow_rad, float light_rad, float strength, float boost) {
+	// Rotate the chroma toward the sky in the shadows and toward the sun in
+	// the light, by how far this pixel is from a midtone. The midtone keeps
+	// the material's own hue -- rotate that too and two shades of one object
+	// stop reading as one object.
+	float c = length(lab.yz);
+	if (c < 0.0005) {
+		return lab;  // a grey has no hue to rotate, and inventing one shows
+	}
+	float h = atan(lab.z, lab.y);
+	float t = clamp(lab.x, 0.0, 1.0);
+	float target = t < 0.5 ? shadow_rad : light_rad;
+	float amount = strength * abs(2.0 * t - 1.0);
+	float d = mod(target - h + PF_TAU * 0.5, PF_TAU) - PF_TAU * 0.5;
+	h += d * amount;
+	c *= boost;
+	return vec3(lab.x, c * cos(h), c * sin(h));
+}

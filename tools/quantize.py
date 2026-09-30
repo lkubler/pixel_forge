@@ -22,6 +22,7 @@ downsample needs to weight by. Each step undoes the next one if moved.
 
 import argparse
 import json
+import math
 import os
 import sys
 
@@ -30,6 +31,33 @@ import png
 from color import Matcher, srgb_to_oklab, oklab_to_srgb
 
 BAYER4 = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
+
+
+def hue_shift(lab, cfg):
+    """Rotate chroma toward the sky in shadow and the sun in light.
+
+    Must stay identical to pf_hue_shift in godot/shaders/oklab.gdshaderinc.
+    Three copies of this look now exist -- here, in GLSL, and in the ramp
+    generator that builds the palette it aims at -- and tools/oracle.py is the
+    only thing that notices when they stop agreeing.
+    """
+    strength = float(cfg.get("hue_shift", 0.0))
+    boost = float(cfg.get("chroma_boost", 1.0))
+    if strength <= 0.0 and boost == 1.0:
+        return lab
+    L, a, b = lab
+    c = math.hypot(a, b)
+    if c < 0.0005:
+        return lab
+    h = math.atan2(b, a)
+    t = min(1.0, max(0.0, L))
+    target = math.radians(cfg.get("shadow_hue_deg", 278.0) if t < 0.5
+                          else cfg.get("light_hue_deg", 82.0))
+    amount = strength * abs(2.0 * t - 1.0)
+    d = (target - h + math.pi) % (2.0 * math.pi) - math.pi
+    h += d * amount
+    c *= boost
+    return (L, c * math.cos(h), c * math.sin(h))
 
 
 def load_look(path):
@@ -133,6 +161,8 @@ def snap(img, matcher, look, edges=()):
     dither = q.get("dither", "none")
     strength = q.get("dither_strength", 0.25)
     bands = q.get("posterize_levels", 0)
+    prange = q.get("posterize_range", [0.0, 1.0])
+    stylize = look.get("stylize", {})
     darken = look.get("outline", {}).get("darken_L", 0.18)
     reserved = {tuple(int(h.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))
                 for h in q.get("reserved", [])}
@@ -148,8 +178,8 @@ def snap(img, matcher, look, edges=()):
             if rgb in reserved:
                 out.px[i:i + 4] = bytes(rgb + (255,))
                 continue
-            if bands or (x, y) in edges or dither == "bayer4":
-                L, A, B = srgb_to_oklab(rgb)
+            if bands or stylize or (x, y) in edges or dither == "bayer4":
+                L, A, B = hue_shift(srgb_to_oklab(rgb), stylize)
                 if dither == "bayer4":
                     L += (BAYER4[y & 3][x & 3] / 15.0 - 0.5) * strength / max(1, bands)
                 if bands:
@@ -160,7 +190,12 @@ def snap(img, matcher, look, edges=()):
                     # entries, so a sphere comes out speckled rather than
                     # shaded. Banding first makes neighbours agree, and agreeing
                     # neighbours are what "crisp" actually means.
-                    L = round(L * bands) / bands
+                    #
+                    # Spent across the range the image occupies, not across all
+                    # possible lightness -- see _range_note in the look file.
+                    lo, hi = prange[0], max(prange[1], prange[0] + 0.001)
+                    t = min(1.0, max(0.0, (L - lo) / (hi - lo)))
+                    L = lo + (round(t * bands) / bands) * (hi - lo)
                 if (x, y) in edges:
                     L = max(0.0, L - darken)
                 rgb = oklab_to_srgb((L, A, B))

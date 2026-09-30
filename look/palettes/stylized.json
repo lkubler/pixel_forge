@@ -1,0 +1,81 @@
+{
+  "name": "stylized",
+  "colors": [
+    "#262d3f",
+    "#4a6085",
+    "#6a9fb7",
+    "#bcd9ce",
+    "#00141b",
+    "#004035",
+    "#2b6c38",
+    "#76935e",
+    "#b6bb99",
+    "#1e0e16",
+    "#4d2926",
+    "#76502e",
+    "#987b5d",
+    "#b8a896",
+    "#291120",
+    "#6d2d29",
+    "#9c633b",
+    "#ba9f86",
+    "#31112c",
+    "#84263b",
+    "#bf6243",
+    "#d9ad8f",
+    "#050609",
+    "#31343d",
+    "#666c79",
+    "#ada6b1",
+    "#f1e9eb",
+    "#9e6975",
+    "#d1a900",
+    "#f9e2b0",
+    "#000003",
+    "#0f0406"
+  ],
+  "ramps": [
+    {
+      "name": "sky",
+      "start": 0,
+      "count": 4
+    },
+    {
+      "name": "foliage",
+      "start": 4,
+      "count": 5
+    },
+    {
+      "name": "earth",
+      "start": 9,
+      "count": 5
+    },
+    {
+      "name": "wood",
+      "start": 14,
+      "count": 4
+    },
+    {
+      "name": "clay",
+      "start": 18,
+      "count": 4
+    },
+    {
+      "name": "neutral",
+      "start": 22,
+      "count": 5
+    },
+    {
+      "name": "accent",
+      "start": 27,
+      "count": 3
+    },
+    {
+      "name": "ink",
+      "start": 30,
+      "count": 2
+    }
+  ],
+  "shadow_hue_deg": 278.0,
+  "light_hue_deg": 82.0
+}

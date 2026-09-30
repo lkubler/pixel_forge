@@ -39,6 +39,7 @@ def main():
     look = quantize.load_look(args.look)
     look["render"]["supersample"] = 1      # the captured frame is already 1:1
     look["outline"]["enabled"] = False     # compare the SNAP, not the outline
+    look.pop("atmosphere", None)           # needs depth; the frame has none
 
     cpu = quantize.process(look, png.read(args.lit))
     gpu = png.read(args.gpu)

@@ -1,0 +1,19 @@
+{
+  "name": "stylized",
+  "_note": "The art direction, as data. This file IS the per-game half: hues, how far they rotate, how dark each material goes. tools/ramp.py turns it into a palette and is the same for every game.",
+
+  "shadow_hue_deg": 278,
+  "light_hue_deg": 82,
+  "hue_shift": 0.5,
+
+  "ramps": [
+    { "name": "sky",     "hue_deg": 258, "chroma": 0.075, "L": [0.30, 0.86], "steps": 4 },
+    { "name": "foliage", "hue_deg": 148, "chroma": 0.105, "L": [0.17, 0.78], "steps": 5 },
+    { "name": "earth",   "hue_deg": 62,  "chroma": 0.070, "L": [0.19, 0.74], "steps": 5 },
+    { "name": "wood",    "hue_deg": 48,  "chroma": 0.105, "L": [0.22, 0.72], "steps": 4 },
+    { "name": "clay",    "hue_deg": 30,  "chroma": 0.145, "L": [0.24, 0.78], "steps": 4 },
+    { "name": "neutral", "hue_deg": 268, "chroma": 0.022, "L": [0.12, 0.94], "steps": 5 },
+    { "name": "accent",  "hue_deg": 92,  "chroma": 0.155, "L": [0.58, 0.92], "steps": 3 },
+    { "name": "ink",     "hue_deg": 285, "chroma": 0.055, "L": [0.05, 0.13], "steps": 2 }
+  ]
+}

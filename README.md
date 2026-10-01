@@ -43,6 +43,13 @@ Built after `greenhouse_idle`, where hand-drawn art was the bottleneck.
   a material name from `look/materials.json` -- grass, brick, planks, plates,
   thatch. Nothing is unwrapped, nothing is imported, and mortar lines come out
   exactly one pixel wide.
+- **Motion that reads as drawn, not simulated.** Everything that moves reads
+  `PixelClock` instead of `delta`, so motion happens in 12 visible steps a
+  second rather than 60 invisible ones. `./check.sh anim` measures it: one
+  second of motion produces **60** distinct frames with the clock off and
+  **13** with it on. Smooth motion reads as three-dimensional however good the
+  individual frames are, and this is probably a bigger stylistic lever than
+  any of the colour work.
 - **A look that outlives the game.** `look/default.json` is not a project
   asset. Two games sharing it look related with no asset in common.
 
@@ -96,6 +103,7 @@ the number to watch in a real level.
 ./check.sh bench                   # what the look costs, pass by pass
 ./check.sh bench --res 1920x1080   # ...where the per-pixel cost is visible
 ./check.sh motion                  # does sub-pixel offset actually do anything
+./check.sh anim                    # does the stepped clock actually step
 ./check.sh debug edges             # what the outline pass is finding
 ./check.sh debug mask              # which objects are allowed one
 ./check.sh oracle                  # does the GLSL still agree with the python
@@ -135,6 +143,7 @@ is the only thing standing between you and finding out months later.
 | `look/palettes/*.ramps.json` | the ramp definitions. Per-game art direction |
 | `godot/src/pixel_post.gd` | the full-screen quad and the outline mask pass |
 | `godot/src/pixel_stage.gd` | the low-res SubViewport and the upscaled blit that carries the sub-pixel offset |
+| `godot/src/pixel_clock.gd` | the stepped animation clock, and position snapping |
 | `godot/src/pixel_camera.gd` | orthographic, snapped to the pixel grid, keeps the remainder |
 | `tools/*.py` | the reference chain and the checkers. Stdlib only, no pip |
 | `godot/look/` | **generated** by `./check.sh sync`. Never edit |

@@ -14,6 +14,7 @@
 #   ./check.sh bench                 # what the look costs, pass by pass
 #   ./check.sh bench --res 1920x1080 # ...where the per-pixel cost is visible
 #   ./check.sh motion                # does sub-pixel offset actually do anything
+#   ./check.sh anim                  # does the stepped clock actually step
 #   ./check.sh oracle                # does the GLSL agree with the python
 #   ./check.sh look /tmp/a.png       # does a frame obey the look
 #   ./check.sh selftest              # the reference chain, no GPU needed
@@ -119,6 +120,10 @@ bench)
 motion)
 	need_godot
 	exec "$GODOT" --path "$PROJECT" -- --motion "$@"
+	;;
+anim)
+	need_godot
+	exec "$GODOT" --path "$PROJECT" -- --anim "$@"
 	;;
 oracle)
 	need_godot

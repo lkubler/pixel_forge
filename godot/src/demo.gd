@@ -17,15 +17,22 @@ const DEBUG_NAMES := ["look", "edges", "depth", "normals", "mask", "lit"]
 
 var look: Look
 var mats: Materials
+var clock: PixelClock
 var stage: PixelStage
 var args: Dictionary
 var _rig_index := 0
+var _movers: Array = []
 var _hud: Label
 
 func _ready() -> void:
 	args = _args()
 	look = Look.new()
 	mats = Materials.new(look)
+	clock = PixelClock.new()
+	clock.configure(look)
+	if args.has("no-steps"):
+		clock.enabled = false
+	add_child(clock)
 	_rig_index = maxi(0, RIG_ORDER.find(String(args.get("rig", "side_on"))))
 	_build(RIG_ORDER[_rig_index])
 
@@ -40,6 +47,9 @@ func _ready() -> void:
 		get_tree().quit()
 	elif args.has("motion"):
 		await _motion()
+		get_tree().quit()
+	elif args.has("anim"):
+		await _anim()
 		get_tree().quit()
 	else:
 		_build_hud()
@@ -122,7 +132,27 @@ func _put(mesh: Mesh, pos: Vector3, material: String, outlined: bool = true) -> 
 	PixelPost.set_outlined(mi, outlined)
 	return mi
 
+func _animate() -> void:
+	## A pure function of the clock, deliberately. Accumulating movement onto a
+	## transform each frame would drift, and could not be re-run by the test
+	## tool at a controlled rate -- a measurement whose answer depends on how
+	## fast the machine happened to render is a measurement of the machine.
+	var t := PixelClock.now()
+	var ppu := look.pixels_per_unit()
+	var snap: bool = look.data.get("animation", {}).get("snap_positions", true)
+	for m in _movers:
+		var node: Node3D = m[0]
+		var home: Vector3 = m[1]
+		var p := home
+		match m[2]:
+			"bob":
+				p = home + Vector3(0, sin(t * 2.2) * 0.55, 0)
+			"orbit":
+				p = home + Vector3(cos(t * 1.6) * 1.3, sin(t * 1.6) * 0.45, 0)
+		node.position = PixelClock.snap_position(p, ppu) if snap else p
+
 func _build_scene() -> void:
+	_movers.clear()
 	# Every surface here is a primitive plus a material NAME. No UVs, no
 	# textures, no per-object setup -- which is the point being demonstrated
 	# as much as the look is.
@@ -143,7 +173,8 @@ func _build_scene() -> void:
 	var ball := SphereMesh.new()
 	ball.radius = 1.0
 	ball.height = 2.0
-	_put(ball, Vector3(1.6, 1.0, 1.0), "clay")
+	_movers.append([_put(ball, Vector3(1.6, 1.0, 1.0), "clay"),
+		Vector3(1.6, 1.0, 1.0), "bob"])
 
 	var post_mesh := CylinderMesh.new()
 	post_mesh.top_radius = 0.22
@@ -167,7 +198,8 @@ func _build_scene() -> void:
 	var torus := TorusMesh.new()
 	torus.inner_radius = 0.35
 	torus.outer_radius = 0.8
-	_put(torus, Vector3(4.2, 1.2, 0.8), "stone")
+	_movers.append([_put(torus, Vector3(4.2, 1.2, 0.8), "stone"),
+		Vector3(4.2, 1.2, 0.8), "orbit"])
 
 # --- the window that stays open -------------------------------------------
 
@@ -183,13 +215,14 @@ func _build_hud() -> void:
 func _refresh_hud() -> void:
 	if not _hud:
 		return
-	_hud.text = "%s  %dx%d  x%d\nview %s   outlines %s   quantize %s   snap %s   subpixel %s\n1-6 view  R rig  O outlines  Q quantize  S snap  P subpixel  arrows pan  Esc quit" % [
+	_hud.text = "%s  %dx%d  x%d\nview %s   outlines %s   quantize %s   snap %s   subpixel %s   steps %s\n1-6 view  R rig  O outlines  Q quantize  S snap  P subpixel  T steps  arrows pan  Esc quit" % [
 		RIG_ORDER[_rig_index], stage.frame.x, stage.frame.y, stage.zoom,
 		DEBUG_NAMES[stage.post.debug_mode],
 		"on" if stage.post.outlines_enabled else "off",
 		"on" if stage.post.quantize_enabled else "off",
 		"on" if stage.camera.snap else "off",
-		"on" if stage.subpixel else "off"]
+		"on" if stage.subpixel else "off",
+		("%.0f fps" % clock.fps) if clock.enabled else "off"]
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
@@ -212,6 +245,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			stage.camera.snap = not stage.camera.snap
 		KEY_P:
 			stage.subpixel = not stage.subpixel
+		KEY_T:
+			clock.enabled = not clock.enabled
 		_:
 			var n := k.keycode - KEY_1
 			if n >= 0 and n < DEBUG_NAMES.size():
@@ -240,6 +275,7 @@ func _process(delta: float) -> void:
 	if pan != Vector3.ZERO:
 		stage.camera.pan(pan * delta * 3.0)
 		_refresh_hud()
+	_animate()
 
 func _args() -> Dictionary:
 	var out := {}
@@ -377,6 +413,48 @@ func _motion() -> void:
 			prev = sig
 		print("[motion] subpixel %-3s : %d of 8 quarter-pixel steps changed the view"
 			% ["on" if mode else "off", changed])
+
+func _anim() -> void:
+	## How many distinct pictures does one second of motion produce?
+	##
+	## Smooth motion means every rendered frame differs, which is exactly what
+	## reads as three-dimensional however good each frame is. Two separate
+	## things cut that down, and the table separates them because they are
+	## easy to confuse and do different jobs:
+	##
+	##   stepped time      -- motion happens 12 times a second, not 60
+	##   snapped positions -- an object sits on whole pixels, so moving a third
+	##                        of a pixel changes nothing
+	##
+	## Position snapping alone already removes frames, because sub-pixel moves
+	## stop producing new pictures. That is a real effect and not the one being
+	## asked about, so measuring them together would credit the clock with work
+	## the grid did.
+	var sim := 60.0
+	clock.set_process(false)   # the test owns the clock, not the frame rate
+	var anim: Dictionary = look.data.get("animation", {})
+	print("[anim] distinct frames per second of motion, out of %d rendered" % int(sim))
+	print("[anim] %-14s %-14s %s" % ["stepped time", "snapped pos", "distinct"])
+	for steps in [false, true]:
+		for snap in [false, true]:
+			clock.enabled = steps
+			anim["snap_positions"] = snap
+			clock.raw = 0.0
+			clock.index = -1
+			clock.time = 0.0
+			_animate()
+			await _settle()
+			var seen := {}
+			for _i in int(sim):
+				clock.advance(1.0 / sim)
+				_animate()
+				await RenderingServer.frame_post_draw
+				seen[hash(stage.shot().get_data())] = true
+			print("[anim] %-14s %-14s %d" % [
+				("%.0f fps" % clock.fps) if steps else "off",
+				"on" if snap else "off", seen.size()])
+	clock.set_process(true)
+	anim["snap_positions"] = true
 
 func _display_signature() -> String:
 	## What reaches the eye: the rendered frame AND where it is being drawn.

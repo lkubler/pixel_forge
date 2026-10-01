@@ -58,6 +58,14 @@
     "_note": "Edges come from the depth and normal passes, found at the FINAL resolution -- an outline found before downsampling is an outline that gets averaged away. darken_L steps down in Oklab lightness and then re-snaps, so an outline is always a colour already in the palette."
   },
 
+  "animation": {
+    "fps": 12,
+    "enabled": true,
+    "snap_positions": true,
+    "_note": "The temporal pixel grid. Everything that moves reads PixelClock instead of delta, so motion happens in 12 visible steps a second rather than 60 invisible ones. This is a bigger stylistic lever than any of the colour work: smooth motion reads as 3D no matter how perfect each individual frame is.",
+    "_camera_note": "The CAMERA is deliberately exempt. Scrolling wants to be smooth, and PixelStage already keeps it smooth with the sub-pixel blit offset. Stepped characters against a smoothly scrolling background is what hand-drawn games have always done."
+  },
+
   "light": {
     "key":  { "elevation_deg": 50, "azimuth_deg": -35, "energy": 3.0, "color": "#fff2d8" },
     "fill": { "elevation_deg": 10, "azimuth_deg": 145, "energy": 0.8, "color": "#8fa8c8" },

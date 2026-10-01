@@ -81,12 +81,13 @@ Wanted: movement, wrinkles. The approach that fits this pipeline:
       geometry behind it are close in depth, a light band. This is the same
       depth read the outline pass already does
 - [ ] Refraction by offsetting the screen-texture sample below the water line
-- [ ] **Temporal quantisation, and this is the one that matters most.** Pixel
-      art animates at 8-12fps, not 60. Water that scrolls smoothly looks wrong
-      even when every individual frame is perfect pixel art, because the eye
-      reads the smoothness as 3D. Snapping animation time to discrete steps
-      is what makes it read as hand-drawn -- and it belongs in the look file
-      as `animation.fps`, applying to everything that moves, not just water
+- [x] **Temporal quantisation.** Done -- `PixelClock`, `animation.fps` in the
+      look file, measured by `./check.sh anim`. Water inherits it for free
+- [ ] **Expose the stepped clock to shaders.** `PixelClock.now()` is available
+      to scripts; `pixel_surface.gdshader` has no animated patterns yet and so
+      takes no time uniform. Water is the first thing that needs one, and
+      every animated pattern after it -- foliage sway, flickering light --
+      wants the same stepped value rather than `TIME`
 
 ## Phase 5 — make it a pipeline rather than a demo
 

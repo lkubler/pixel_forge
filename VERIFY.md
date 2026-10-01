@@ -25,6 +25,7 @@ Everything below was executed on this machine — Godot 4.7.2, Metal, Forward+.
 | ramp generator | 8 ramps, 32 colours, hue rotating toward the sky in shadow and the sun in light |
 | hue shift in both implementations | oracle still agrees at 99.75% with the shift live on both sides |
 | posterize_range | `tools/levels.py` measured the demo at L 0.42–0.53 for 80% of pixels — 8 bands across 0..1 put 7 of them where there was no image |
+| stepped animation clock | `./check.sh anim` — one second of motion gives 60 distinct frames with the clock off, 13 with it on at 12fps |
 | texel-locked triplanar | 4x zoom on the brick/grass boundary: one-pixel mortar lines, no anti-aliasing, hard triplanar transitions, all on-palette |
 | textured scene, whole look | 2.86 ms/frame (350 fps) at 320x180; the look itself 0.72 ms; oracle holds at 99.65% |
 | cost of the stylize stages | 320x180 with everything on: 3.61 ms/frame (277 fps), a whole look of 1.19 ms |
@@ -51,8 +52,34 @@ disabled, `Engine.max_fps = 0`, a 30-frame warm-up to get shader variant
 compilation out of the timed window, and a `--res` override so the per-pixel
 cost could be amplified above the noise floor.
 
+## A result worth not overselling
+
+The animation test separates stepped time from snapped positions, and they do
+very different amounts of work:
+
+| stepped time | snapped positions | distinct frames per second |
+|---|---|---|
+| off | off | 60 |
+| off | on | 50 |
+| 12 fps | off | 13 |
+| 12 fps | on | 13 |
+
+Snapping positions alone removes a sixth of the frames, because sub-pixel
+moves stop producing new pictures. But **once the clock is on it adds nothing
+measurable** — between steps nothing moves at all, so there is no sub-pixel
+drift left for the grid to absorb. It is kept because it costs nothing and
+makes a *static* object's silhouette land predictably, but the honest reading
+is that the clock is doing essentially all of the work here.
+
 ## Not verified
 
+- **Whether 12fps is the right number.** It is a defensible default and it has
+  not been judged against 8, 10 or 15 by eye, in motion, by somebody with an
+  opinion. The measurement proves the mechanism works, not that the value is
+  right — that is an art decision and it is in the look file for a reason.
+- **Interaction between stepped motion and smooth camera.** Stepped objects
+  against a smoothly scrolling background is the intent, and it has never been
+  looked at with both happening at once at speed.
 - **Perceived smoothness.** `./check.sh motion` proves the displayed image
   changes on every quarter-pixel step, which is the mechanism. Whether it
   *looks* smooth to a person at speed is not something a pixel diff can answer

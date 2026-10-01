@@ -1,5 +1,9 @@
 # Roadmap
 
+**See `HANDOVER.md` for the prioritised next run of work.** This file is the
+longer list it draws from.
+
+
 ## Phase 1 — prove it moves
 
 The pipeline is verified on still frames only, and the two things most likely
@@ -96,7 +100,23 @@ Still open:
       every animated pattern after it -- foliage sway, flickering light --
       wants the same stepped value rather than `TIME`
 
-## Phase 5 — make it a pipeline rather than a demo
+## Phase 5 — web export, which is now a real constraint
+
+Publishing playable demos on itch is part of the plan, and itch web builds use
+the Compatibility renderer, which cannot compile
+`hint_normal_roughness_texture`.
+
+- [ ] **Spike: reconstruct normals from depth.** `hint_depth_texture` IS
+      implemented in Compatibility; only the normal buffer is missing. Every
+      surface here is flat shaded on purpose, so
+      `normalize(cross(dFdx(view_pos), dFdy(view_pos)))` should land very close
+      to the buffer normals. Render both ways under Forward+ and diff them
+- [ ] If the difference is small, make it the default path everywhere and the
+      pipeline stops caring which renderer it is on
+- [ ] If it is large, decide deliberately: desktop-only fidelity, or a reduced
+      web mode with silhouette-only outlines
+
+## Phase 6 — make it a pipeline rather than a demo
 
 - [ ] Split the demo scene from the pipeline. `PixelPost` and `PixelCamera`
       should be a drop-in addon a new project adds, not scripts in a demo

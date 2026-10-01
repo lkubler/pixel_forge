@@ -156,6 +156,10 @@ ground is geometry, not taste.
 - **Anything at scale.** The demo is six primitives plus a synthetic load of
   identical boxes. No textured models, no transparency, no particles, no
   animated characters, no real level.
+- **Any renderer but Forward+.** `hint_depth_texture` is implemented in
+  Compatibility and `hint_normal_roughness_texture` is not, so a
+  normals-from-depth path is plausible and entirely untested. See
+  `HANDOVER.md`.
 - **Anything but an M5.** All numbers are from one machine with a very fast
   GPU. The palette loop is the part that would hurt first on weaker hardware.
 - **Non-integer window sizes.** `zoom` floors to a whole number, so a window

@@ -173,6 +173,8 @@ is the only thing standing between you and finding out months later.
 
 ## Layout
 
+`HANDOVER.md` is the state of play and what the next run of work is.
+
 | path | what |
 |---|---|
 | `look/default.json` | the look. Resolution, palette, posterize, outline, light rig |

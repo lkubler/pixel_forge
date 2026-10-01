@@ -22,7 +22,10 @@
 #   ./check.sh reduce 32 <paths>     # ...cut them down to a palette
 #   ./check.sh zoom /tmp/a.png 160 60 100 70         # look at a detail
 #   ./check.sh scales                # the same scene at three pixel densities
-#   ./check.sh showcase              # build both Blender scenes and render them
+#   ./check.sh view grove            # OPEN a showcase scene in a window that
+#   ./check.sh view mare             #   stays open, under its own look
+#   ./check.sh showcase              # build both Blender scenes, render to
+#                                    #   renders/, and check each against its look
 #
 # BLENDER=/path/to/blender if it is not in /Applications. LOOK=look/grove.json
 # picks a different look for any of the other commands.
@@ -41,6 +44,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 
 LOOK="${LOOK:-look/default.json}"
 GODOT="${GODOT:-/Applications/Godot.app/Contents/MacOS/Godot}"
+BLENDER="${BLENDER:-/Applications/Blender.app/Contents/MacOS/Blender}"
 PROJECT="godot"
 
 need_godot() {
@@ -160,6 +164,16 @@ reduce)
 		--strip "look/palettes/reduced_${n}.png" \
 		--lut "look/palettes/reduced_${n}_lut.png" "$@"
 	;;
+view)
+	# Open a showcase scene in a window that STAYS OPEN, under its own look.
+	# The scene picks the look -- running one under another scene's palette is
+	# a thing worth being able to do on purpose and never by accident.
+	need_godot
+	scene="${1:-grove}"; shift || true
+	[ -f "look/$scene.json" ] || { echo "no look for scene '$scene'" >&2; exit 1; }
+	python3 tools/sync_look.py --look "look/$scene.json" >/dev/null
+	exec "$GODOT" --path "$PROJECT" -- --scene "$scene" "$@"
+	;;
 showcase)
 	# Build both showcase scenes in Blender, render each under its OWN look,
 	# and check each against the palette it was authored for.
@@ -172,13 +186,16 @@ showcase)
 	"$GODOT" --headless --path "$PROJECT" --import >/dev/null 2>&1 || true
 	for s in grove mare; do
 		python3 tools/sync_look.py --look "look/$s.json" >/dev/null
-		"$GODOT" --path "$PROJECT" -- --scene "$s" --shot "/tmp/pf_$s.png"
-		python3 tools/check_look.py --look "look/$s.json" -q "/tmp/pf_$s.png"
+		# Absolute. Godot resolves a bare relative path against the project,
+		# not against the shell, so a relative one reports success and writes
+		# somewhere nobody looks.
+		"$GODOT" --path "$PROJECT" -- --scene "$s" --shot "$PWD/renders/$s.png"
+		python3 tools/check_look.py --look "look/$s.json" -q "renders/$s.png"
 	done
-	python3 tools/sheet.py --out /tmp/pf_showcase.png --zoom 1 --columns 1 \
-		/tmp/pf_grove.png /tmp/pf_mare.png
+	python3 tools/sheet.py --out renders/showcase.png --zoom 1 --columns 1 \
+		renders/grove.png renders/mare.png
 	echo
-	echo "open /tmp/pf_showcase.png"
+	echo "renders/grove.png  renders/mare.png  renders/showcase.png"
 	;;
 scales)
 	# Same world, same framing, three pixel densities -- cropped to matched

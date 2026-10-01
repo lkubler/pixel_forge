@@ -101,8 +101,16 @@ the number to watch in a real level.
 
 ## Two showcase scenes
 
-`./check.sh showcase` builds both in Blender, renders each under its own look,
-and checks each against the palette it was authored for.
+```sh
+./check.sh view grove     # open it in a window and look at it
+./check.sh view mare
+./check.sh showcase       # rebuild both and write renders/
+```
+
+`view` opens the scene under **its own look** and holds the window open, with
+the same keys as the demo. `showcase` rebuilds the geometry in Blender,
+renders both, checks each against the palette it was authored for, and writes
+`renders/grove.png`, `renders/mare.png` and a side-by-side `renders/showcase.png`.
 
 **grove** — golden hour on a lake. Built on one complementary pair, warm gold
 against cool teal, because a palette with an argument in it reads as designed

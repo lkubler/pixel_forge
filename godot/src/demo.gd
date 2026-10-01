@@ -325,8 +325,9 @@ func _build_hud() -> void:
 func _refresh_hud() -> void:
 	if not _hud:
 		return
+	var where: String = ("scene %s" % args["scene"]) if args.has("scene") else RIG_ORDER[_rig_index]
 	_hud.text = "%s  %dx%d  x%d\nview %s   outlines %s   quantize %s   snap %s   subpixel %s   steps %s\n1-6 view  R rig  O outlines  Q quantize  S snap  P subpixel  T steps  arrows pan  Esc quit" % [
-		RIG_ORDER[_rig_index], stage.frame.x, stage.frame.y, stage.zoom,
+		where, stage.frame.x, stage.frame.y, stage.zoom,
 		DEBUG_NAMES[stage.post.debug_mode],
 		"on" if stage.post.outlines_enabled else "off",
 		"on" if stage.post.quantize_enabled else "off",
@@ -342,9 +343,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_ESCAPE:
 			get_tree().quit()
 		KEY_R:
-			_rig_index = (_rig_index + 1) % RIG_ORDER.size()
-			_build(RIG_ORDER[_rig_index])
-			_build_hud_refresh()
+			# A showcase scene names its own rig and its own framing, so
+			# cycling rigs under one just points the camera at nothing.
+			if not args.has("scene"):
+				_rig_index = (_rig_index + 1) % RIG_ORDER.size()
+				_build(RIG_ORDER[_rig_index])
+				_build_hud_refresh()
 		KEY_O:
 			stage.post.outlines_enabled = not stage.post.outlines_enabled
 			stage.post.push_uniforms()

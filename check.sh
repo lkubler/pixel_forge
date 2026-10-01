@@ -3,9 +3,10 @@
 #
 #   ./check.sh sync                  # push look/ into the Godot project
 #   ./check.sh run                   # play the demo, and LOOK at it. The window
-#                                    #   stays open: 1-6 debug views, R rig,
+#                                    #   stays open: 1-7 debug views, R rig,
 #                                    #   O outlines, Q quantize, S snap,
-#                                    #   P sub-pixel, arrows pan, Esc quit
+#                                    #   P sub-pixel, T steps, [ ] elevation,
+#                                    #   - = camera target, arrows pan, Esc quit
 #   ./check.sh shot /tmp/a.png       # ...and a picture of it
 #   ./check.sh shot /tmp/a.png --rig isometric      # the same scene, turned
 #   ./check.sh debug edges           # what the outline pass is finding
@@ -23,7 +24,9 @@
 #   ./check.sh newproject            # the addon, installed into an EMPTY
 #                                    #   project, with nothing else copied in
 #   ./check.sh horizon grove         # how much sky each camera angle gets, as
-#                                    #   one contact sheet to choose from
+#                                    #   one contact sheet, opened to look at.
+#                                    #   `./check.sh view grove` then dials it
+#                                    #   in live with [ ] and - =
 #   ./check.sh look /tmp/a.png       # does a frame obey the look
 #   ./check.sh selftest              # the reference chain, no GPU needed
 #   ./check.sh palette ../greenhouse_idle/sprites    # what colours is art made of
@@ -204,30 +207,49 @@ horizon)
 	# frames more sky AND slides the bottom edge of the picture under the
 	# terrain -- the two have to move together, and the angle that fills a
 	# frame with ground is geometry rather than taste. This renders the same
-	# scene at several angles with the target raised to match, so the choice
-	# can be made by eye in one picture instead of four edit-and-rerun cycles.
+	# scene at several framings and puts them in one picture, so the choice can
+	# be made by eye instead of by four edit-and-rerun cycles.
+	#
+	# ONE launch, like `rigs`, and for the same reason: a process per framing
+	# opened and closed four windows too fast to look at, which made a tool
+	# that exists only to be looked at useless.
 	#
 	# What it cannot fix: if the terrain's far edge ends inside the frame it
 	# reads as a cut-off plane rather than a horizon, however much sky is above
 	# it. That is a ridge height in blender/scenes.py, not a camera angle.
 	need_godot
 	scene="${1:-grove}"; shift || true
+	steps="${1:-16:3.0,12:4.5,10:5.5,8:6.5}"
 	python3 tools/sync_look.py --look "look/$scene.json" >/dev/null
+	"$GODOT" --path "$PROJECT" -- --scene "$scene" \
+		--horizon /tmp/pf_horizon --steps "$steps"
 	shots=""
-	for combo in "${@:-16:3.0 12:4.5 10:5.5 8:6.5}"; do
-		for pair in $combo; do
-			el="${pair%%:*}"; ty="${pair##*:}"
-			out="/tmp/pf_horizon_${el}_${ty}.png"
-			"$GODOT" --path "$PROJECT" -- --scene "$scene" \
-				--elevation "$el" --target-y "$ty" --shot "$out" >/dev/null
-			echo "  elevation ${el}deg, target y ${ty}"
-			shots="$shots $out"
-		done
+	for pair in ${steps//,/ }; do
+		shots="$shots /tmp/pf_horizon_${pair%%:*}_${pair##*:}.png"
 	done
 	# shellcheck disable=SC2086
 	python3 tools/sheet.py --out /tmp/pf_horizon.png --zoom 1 --columns 2 $shots
 	echo
-	echo "open /tmp/pf_horizon.png"
+	echo "reading left to right, top to bottom:"
+	i=0
+	for pair in ${steps//,/ }; do
+		case $i in
+		0) where="top left    " ;; 1) where="top right   " ;;
+		2) where="bottom left " ;; 3) where="bottom right" ;;
+		*) where="panel $((i + 1))    " ;;
+		esac
+		echo "  $where  elevation ${pair%%:*} deg, target y ${pair##*:}"
+		i=$((i + 1))
+	done
+	echo
+	# Opened rather than suggested. Every other check writes a file and prints
+	# the path because the file is evidence to keep; this one is a question
+	# being asked of a person, and a question nobody is shown is not asked.
+	if command -v open >/dev/null 2>&1; then
+		open /tmp/pf_horizon.png
+	else
+		echo "open /tmp/pf_horizon.png"
+	fi
 	;;
 newproject)
 	# The acceptance test for the addon, and the one that decides whether it is

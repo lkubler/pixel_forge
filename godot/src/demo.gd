@@ -23,6 +23,11 @@ var args: Dictionary
 var _rig_index := 0
 var _movers: Array = []
 var _hud: Label
+## The framing actually in use, so the live keys have something to nudge and
+## the HUD has something to report. Resolved in _build, because it may come
+## from the rig file, the scene file or the command line.
+var _elevation: float = 0.0
+var _target := Vector3.ZERO
 
 func _ready() -> void:
 	args = _args()
@@ -41,6 +46,9 @@ func _ready() -> void:
 		get_tree().quit()
 	elif args.has("rigs"):
 		await _all_rigs(String(args.get("rigs", "/tmp/pf")))
+		get_tree().quit()
+	elif args.has("horizon"):
+		await _horizon(String(args.get("horizon", "/tmp/pf_horizon")))
 		get_tree().quit()
 	elif args.has("bench"):
 		await _bench()
@@ -105,6 +113,8 @@ func _build(rig_name: String) -> void:
 		target = Vector3(float(t[0]), float(t[1]), float(t[2]))
 	if args.has("target-y"):
 		target.y = float(args["target-y"])
+	_elevation = float(rig["elevation_deg"])
+	_target = target
 	stage.camera.aim_at(target, float(rig.get("distance", 12.0)))
 
 	stage.build_lights(look)
@@ -300,8 +310,8 @@ func _refresh_hud() -> void:
 	if not _hud:
 		return
 	var where: String = ("scene %s" % args["scene"]) if args.has("scene") else RIG_ORDER[_rig_index]
-	_hud.text = "%s  %dx%d  x%d\nview %s   outlines %s   quantize %s   snap %s   subpixel %s   steps %s\n1-6 view  R rig  O outlines  Q quantize  S snap  P subpixel  T steps  arrows pan  Esc quit" % [
-		where, stage.frame.x, stage.frame.y, stage.zoom,
+	_hud.text = "%s  %dx%d  x%d   elevation %.1f  target y %.2f\nview %s   outlines %s   quantize %s   snap %s   subpixel %s   steps %s\n1-7 view  R rig  O outlines  Q quantize  S snap  P subpixel  T steps  [ ] elevation  - = target  arrows pan  Esc quit" % [
+		where, stage.frame.x, stage.frame.y, stage.zoom, _elevation, _target.y,
 		DEBUG_NAMES[stage.post.debug_mode],
 		"on" if stage.post.outlines_enabled else "off",
 		"on" if stage.post.quantize_enabled else "off",
@@ -335,11 +345,32 @@ func _unhandled_input(event: InputEvent) -> void:
 			stage.subpixel = not stage.subpixel
 		KEY_T:
 			clock.enabled = not clock.enabled
+		KEY_BRACKETLEFT, KEY_BRACKETRIGHT:
+			# How much sky is in shot, live. With an orthographic camera this
+			# is geometry rather than taste -- a shallower angle frames more
+			# sky and slides the bottom edge under the terrain -- so it wants
+			# to be dialled against the picture rather than guessed at in a
+			# file and re-run.
+			_nudge_framing(1.0 if k.keycode == KEY_BRACKETRIGHT else -1.0, 0.0)
+		KEY_MINUS, KEY_EQUAL:
+			_nudge_framing(0.0, 0.5 if k.keycode == KEY_EQUAL else -0.5)
 		_:
 			var n := k.keycode - KEY_1
 			if n >= 0 and n < DEBUG_NAMES.size():
 				stage.post.debug_mode = n
 				stage.post.push_uniforms()
+	_refresh_hud()
+
+func _nudge_framing(d_elevation: float, d_target_y: float) -> void:
+	## Rebuilds, which is what R already does to change rig, so the cost is
+	## known. Prints the pair every time because the point of dialling it in is
+	## to end up with two numbers to write into look/rigs/<rig>.json and
+	## look/scenes.json -- a framing you found and cannot name is no use.
+	args["elevation"] = str(_elevation + d_elevation)
+	args["target-y"] = str(_target.y + d_target_y)
+	_build(RIG_ORDER[_rig_index])
+	print("[framing] elevation %.1f deg, target y %.2f   (rig elevation_deg, scene target)"
+		% [_elevation, _target.y])
 	_refresh_hud()
 
 func _build_hud_refresh() -> void:
@@ -408,6 +439,29 @@ func _all_rigs(prefix: String) -> void:
 		var img := stage.shot()
 		img.save_png("%s_%s.png" % [prefix, name])
 		print("[pixel_forge] %s_%s.png  %dx%d" % [prefix, name, img.get_width(), img.get_height()])
+
+func _horizon(prefix: String) -> void:
+	## Every framing from ONE launch, for exactly the reason _all_rigs is one
+	## launch. Four processes meant four windows opening and closing too fast
+	## to see anything -- and this tool exists for nothing except being looked
+	## at, so that made it useless. The lesson was already written down one
+	## function below; it did not survive being applied to a second tool.
+	var steps := String(args.get("steps", "16:3.0,12:4.5,10:5.5,8:6.5")).split(",")
+	for pair in steps:
+		var kv := String(pair).split(":")
+		if kv.size() != 2:
+			push_warning("[horizon] skipping '%s' -- want elevation:target_y" % pair)
+			continue
+		# _build reads these out of args, so setting them here is what makes a
+		# rebuild take a different framing.
+		args["elevation"] = kv[0]
+		args["target-y"] = kv[1]
+		_build(RIG_ORDER[_rig_index])
+		await _settle()
+		var img := stage.shot()
+		var out := "%s_%s_%s.png" % [prefix, kv[0], kv[1]]
+		img.save_png(out)
+		print("[horizon] %s  elevation %s deg, target y %s" % [out, kv[0], kv[1]])
 
 func _bench() -> void:
 	## Wall clock, vsync off. Two earlier attempts at this measured nothing:

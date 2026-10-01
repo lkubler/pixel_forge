@@ -175,9 +175,10 @@ changes.
 ```sh
 ./check.sh run                     # play the demo, and LOOK at it -- the
                                    #   window stays open:
-                                   #   1-6 debug views   R rig      O outlines
+                                   #   1-7 debug views   R rig      O outlines
                                    #   Q quantize        S snap     P sub-pixel
-                                   #   arrows pan        Esc quit
+                                   #   T steps           arrows pan Esc quit
+                                   #   [ ] elevation     - = camera target
 ./check.sh shot /tmp/a.png         # a picture of it, checked against the look
 ./check.sh shot /tmp/a.png --rig isometric
 ./check.sh rigs                    # every rig, ONE window, one contact sheet

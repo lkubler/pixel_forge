@@ -142,10 +142,17 @@ drift. `pixel_water.gdshader` is referenced throughout as the worked example.
 ### 1. Finish the sky, which is an art decision and not a code one
 
 The mechanism is in and it is invisible, because at the grove rig's 16° the
-terrain fills the entire frame. `./check.sh horizon grove` renders the scene at
-several angles with the target raised to compensate and writes one contact
-sheet to choose from; at 10°/target 5.5 there is sky, and the rigs were left
-alone because choosing the angle is art direction.
+terrain fills the entire frame. Two tools exist for choosing better, and the
+rigs were left alone because choosing the angle is art direction, not code:
+
+- `./check.sh horizon grove` renders several framings from ONE launch, puts
+  them in one picture, prints which panel is which, and opens it.
+- `./check.sh view grove` then dials it in live: `[` and `]` move the
+  elevation a degree at a time, `-` and `=` move the camera target, the HUD
+  shows both, and every change prints the pair so the numbers can be written
+  into `look/rigs/grove.json` and `look/scenes.json`.
+
+At 10°/target 5.5 there is sky.
 
 What the sweep also shows is that angle alone is not enough: grove's ridge
 plateaus at y=34 while the terrain grid runs to y=48, so the far edge arrives

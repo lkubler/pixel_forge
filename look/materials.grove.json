@@ -7,7 +7,8 @@
       "contrast": 0.085,
       "albedo": "#aa7f00",
       "tint": "#d4aa55",
-      "tint_mix": 0.3
+      "tint_mix": 0.3,
+      "ramp": "wheat"
     },
     "foliage": {
       "pattern": 1,
@@ -15,7 +16,8 @@
       "contrast": 0.11,
       "albedo": "#2f611a",
       "tint": "#738241",
-      "tint_mix": 0.4
+      "tint_mix": 0.4,
+      "ramp": "foliage"
     },
     "bark": {
       "pattern": 4,
@@ -23,7 +25,8 @@
       "contrast": 0.17,
       "albedo": "#744929",
       "tint": "#4b1a19",
-      "tint_mix": 0.35
+      "tint_mix": 0.35,
+      "ramp": "bark"
     },
     "stone": {
       "pattern": 1,
@@ -31,7 +34,8 @@
       "contrast": 0.11,
       "albedo": "#4c5562",
       "tint": "#898899",
-      "tint_mix": 0.4
+      "tint_mix": 0.4,
+      "ramp": "stone"
     },
     "water": {
       "shader": "water",
@@ -49,5 +53,6 @@
       "alpha_deep": 0.84
     }
   },
-  "_feature_note": "At 20 pixels per unit a feature of 2 is a 2-pixel speckle over a 40-unit field, which reads as noise rather than as wheat. Features are in texels, so they do not scale with the scene -- a landscape wants larger numbers than a room."
+  "_feature_note": "At 20 pixels per unit a feature of 2 is a 2-pixel speckle over a 40-unit field, which reads as noise rather than as wheat. Features are in texels, so they do not scale with the scene -- a landscape wants larger numbers than a room.",
+  "_ramp_note": "`ramp` names the run of palette entries this material shades along. The post pass snaps within that run instead of across the whole palette, so a shading band stays on one material's colours and an outline is one real step down the ramp. A material with no `ramp` falls back to searching everything, which is what every material did before ramps existed."
 }

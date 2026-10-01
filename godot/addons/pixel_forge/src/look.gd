@@ -25,6 +25,14 @@ var palette: Texture2D
 var palette_oklab: Texture2D
 var palette_size: int
 
+## The ramps, as a texture the shader indexes by ramp id: r = first palette
+## entry, g = how many. Empty when the palette has no ramps -- a median-cut
+## palette is a cloud of colours rather than a set of runs, and the shader
+## falls back to searching the whole thing.
+var ramps: Texture2D
+var ramp_count: int = 0
+var _ramp_index: Dictionary = {}
+
 ## The look this instance actually read, so a caller can say which one it got.
 var source: String
 
@@ -36,12 +44,37 @@ func _init(path: String = "") -> void:
 	palette = _build_palette(data["quantize"]["palette_colors"])
 	palette_oklab = _build_palette_oklab(data["quantize"]["palette_colors"])
 	palette_size = palette.get_width()
+	_build_ramps(data["quantize"].get("palette_ramps", []))
 
 static func resolve(path: String) -> String:
 	## The project's file if it has one, the addon's otherwise. Checked with
 	## FileAccess rather than ResourceLoader because a .json in res:// is not a
 	## Resource and ResourceLoader.exists() reports false for one that is there.
 	return path if FileAccess.file_exists(path) else FALLBACK
+
+func _build_ramps(defs: Array) -> void:
+	ramp_count = defs.size()
+	_ramp_index.clear()
+	if ramp_count == 0:
+		return
+	# One texel per ramp, start and count as plain bytes. Both fit easily: a
+	# palette this snap is worth doing on has well under 256 entries, and if it
+	# ever did not, the ramp id still has to survive an 8-bit channel on the
+	# way through the normal buffer, so the palette would be the smaller
+	# problem.
+	var img := Image.create(ramp_count, 1, false, Image.FORMAT_RGBA8)
+	for i in ramp_count:
+		var d: Dictionary = defs[i]
+		_ramp_index[String(d["name"])] = i
+		img.set_pixel(i, 0, Color8(int(d["start"]), int(d["count"]), 0, 255))
+	ramps = ImageTexture.create_from_image(img)
+
+func ramp_id(name: String) -> int:
+	## The ramp a material names, or -1 for "no ramp, snap across everything".
+	return int(_ramp_index.get(name, -1))
+
+func ramp_names() -> Array:
+	return _ramp_index.keys()
 
 static func _build_palette(hexes: Array) -> ImageTexture:
 	## The palette as an Nx1 texture, built here rather than imported.

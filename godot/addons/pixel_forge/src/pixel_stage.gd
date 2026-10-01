@@ -222,6 +222,14 @@ func build_lights(look_in: Look) -> void:
 	env.ambient_light_color = Look.color_of(l["ambient"])
 	env.ambient_light_energy = float(l.get("ambient_energy", 0.3))
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	# No environment reflections, which this look never wanted and was getting
+	# anyway. They are also what made the ramp id expensive: reflection blur is
+	# driven by ROUGHNESS, so smuggling an id through that channel perturbed
+	# the lighting on 31% of the frame by up to 11/255 -- small, invisible, and
+	# enough to flip band decisions and show up as oracle drift. Disabled, the
+	# roughness channel is genuinely free and two materials with the same
+	# albedo shade identically whichever ramps they name.
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	var we := WorldEnvironment.new()
 	we.environment = env
 	world.add_child(we)

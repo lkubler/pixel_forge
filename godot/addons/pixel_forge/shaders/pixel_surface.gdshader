@@ -33,6 +33,7 @@ uniform float texels_per_unit = 32.0;
 uniform float feature = 3.0;      // feature size, in texels
 uniform float contrast : hint_range(0.0, 0.5) = 0.10;
 uniform float seed = 0.0;
+uniform int ramp_id = -1;   // -1: no ramp, snap across the whole palette
 
 varying vec3 world_pos;
 varying vec3 world_normal;
@@ -115,6 +116,20 @@ void fragment() {
 	// becomes real pattern in the final image instead of being averaged off.
 	vec3 c = mix(albedo, tint, clamp(v * tint_mix, 0.0, 1.0));
 	ALBEDO = c * (1.0 + (v - 0.5) * 2.0 * contrast);
-	ROUGHNESS = 1.0;
+	// The ramp this surface belongs to, smuggled out through the roughness
+	// channel of the normal buffer so the post pass can snap within one ramp
+	// instead of across the whole palette.
+	//
+	// It costs nothing: this shader is `specular_disabled`, so roughness is
+	// written to the buffer and never read by the lighting. The alternative
+	// was a second scene render for an id buffer, like the outline mask, and
+	// that mask already costs 0.8 ms -- paying it twice for a number that fits
+	// in a channel nobody was using would be hard to justify.
+	//
+	// Encoded in steps of 1/32 rather than 1/255. The buffer is 8-bit, and a
+	// value that has to survive a round trip through it wants more room than
+	// one least-significant bit: 31 ramps is far more than any palette here
+	// has, and the decode can round rather than hope.
+	ROUGHNESS = float(ramp_id + 1) / 32.0;
 	METALLIC = 0.0;
 }

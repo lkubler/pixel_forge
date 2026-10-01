@@ -13,7 +13,7 @@ extends Node
 
 const RIG_DIR := "res://look/rigs/"
 const RIG_ORDER := ["side_on", "three_quarter", "isometric"]
-const DEBUG_NAMES := ["look", "edges", "depth", "normals", "mask", "lit"]
+const DEBUG_NAMES := ["look", "edges", "depth", "normals", "mask", "lit", "ramps"]
 
 var look: Look
 var mats: Materials
@@ -126,6 +126,7 @@ func _build(rig_name: String) -> void:
 		if args.has("albedo-linear"):
 			stage.post.albedo_linear = String(args["albedo-linear"]) == "1"
 		stage.post.atmosphere_enabled = not args.has("no-atmosphere")
+		stage.post.ramps_enabled = not args.has("no-ramps")
 		stage.post.push_uniforms()
 
 func _put(mesh: Mesh, pos: Vector3, material: String, outlined: bool = true) -> MeshInstance3D:

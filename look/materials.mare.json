@@ -1,10 +1,51 @@
 {
   "_note": "Mare's surfaces, coloured from palettes/mare.json.",
   "materials": {
-    "regolith": { "pattern": 1, "feature": 3.0, "contrast": 0.13, "albedo": "#5e516f", "tint": "#777f99", "tint_mix": 0.45 },
-    "rock":     { "pattern": 1, "feature": 2.0, "contrast": 0.17, "albedo": "#334465", "tint": "#566d77", "tint_mix": 0.35 },
-    "ore":      { "pattern": 1, "feature": 1.0, "contrast": 0.10, "albedo": "#00cdd1", "tint": "#b1fffe", "tint_mix": 0.55 },
-    "hull":     { "pattern": 2, "feature": 1.2, "contrast": 0.16, "albedo": "#6a7989", "tint": "#9bacb6", "tint_mix": 0.35 },
-    "ember":    { "pattern": 2, "feature": 1.4, "contrast": 0.14, "albedo": "#b1433d", "tint": "#eb7e54", "tint_mix": 0.40 }
-  }
+    "regolith": {
+      "pattern": 1,
+      "feature": 3.0,
+      "contrast": 0.13,
+      "albedo": "#5e516f",
+      "tint": "#777f99",
+      "tint_mix": 0.45,
+      "ramp": "regolith"
+    },
+    "rock": {
+      "pattern": 1,
+      "feature": 2.0,
+      "contrast": 0.17,
+      "albedo": "#334465",
+      "tint": "#566d77",
+      "tint_mix": 0.35,
+      "ramp": "rock"
+    },
+    "ore": {
+      "pattern": 1,
+      "feature": 1.0,
+      "contrast": 0.1,
+      "albedo": "#00cdd1",
+      "tint": "#b1fffe",
+      "tint_mix": 0.55,
+      "ramp": "ore"
+    },
+    "hull": {
+      "pattern": 2,
+      "feature": 1.2,
+      "contrast": 0.16,
+      "albedo": "#6a7989",
+      "tint": "#9bacb6",
+      "tint_mix": 0.35,
+      "ramp": "hull"
+    },
+    "ember": {
+      "pattern": 2,
+      "feature": 1.4,
+      "contrast": 0.14,
+      "albedo": "#b1433d",
+      "tint": "#eb7e54",
+      "tint_mix": 0.4,
+      "ramp": "ember"
+    }
+  },
+  "_ramp_note": "`ramp` names the run of palette entries this material shades along. The post pass snaps within that run instead of across the whole palette, so a shading band stays on one material's colours and an outline is one real step down the ramp. A material with no `ramp` falls back to searching everything, which is what every material did before ramps existed."
 }

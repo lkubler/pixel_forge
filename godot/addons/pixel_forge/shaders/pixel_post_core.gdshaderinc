@@ -30,6 +30,21 @@ uniform sampler2D normal_tex : hint_normal_roughness_texture, filter_nearest;
 uniform sampler2D mask_tex : filter_nearest;
 uniform sampler2D palette_tex : filter_nearest;
 uniform sampler2D palette_oklab_tex : filter_nearest;
+// One texel per ramp: r = first palette entry, g = how many. ramp_count 0
+// means the palette has no ramps and every pixel snaps across all of it.
+uniform sampler2D ramp_tex : filter_nearest;
+uniform int ramp_count = 0;
+// How far outside its own ramp a pixel is allowed to be dragged before the
+// ramp is abandoned and the whole palette is searched again. In SQUARED Oklab
+// distance, so 0.02 is about 0.14 apart.
+//
+// This exists because of the atmosphere. Haze pulls a distant surface toward
+// the sky colour, and a wheat ramp contains no sky colours at all -- so
+// constraining the search to the ramp quietly deleted the distance fade and
+// left the far field as flat as the near one. Comparing the two distances
+// says what a depth threshold could not: this pixel has genuinely stopped
+// being the colour of its material, so stop insisting that it is.
+uniform float ramp_tolerance = 0.02;
 
 uniform int palette_size = 32;
 uniform int posterize_levels = 8;
@@ -81,6 +96,39 @@ float view_depth(vec2 uv, mat4 inv_proj) {
 	float d = texture(depth_tex, uv).x;
 	vec4 view = inv_proj * vec4(vec3(uv * 2.0 - 1.0, d), 1.0);
 	return -(view.z / view.w);
+}
+
+int read_ramp(vec2 uv) {
+	// Decoded from the roughness channel the surface shader wrote. Rounding
+	// rather than truncating is the point of encoding in steps of 1/32: an
+	// 8-bit round trip moves the value a little, and a truncate would drop a
+	// ramp to its neighbour on exactly the pixels where it mattered.
+	if (ramp_count <= 0) {
+		return -1;
+	}
+#ifdef PF_NORMAL_BUFFER
+	int id = int(round(texture(normal_tex, uv).w * 32.0)) - 1;
+	return (id >= 0 && id < ramp_count) ? id : -1;
+#else
+	// No normal buffer means no roughness channel to have smuggled it through.
+	// Under Compatibility every pixel snaps across the whole palette, exactly
+	// as it did before ramps existed. See docs/web-export.md.
+	return -1;
+#endif
+}
+
+int nearest_in_span(vec3 lab, int start, int count, out float best) {
+	best = 1e9;
+	int chosen = start;
+	for (int i = 0; i < count; i++) {
+		vec3 d = texelFetch(palette_oklab_tex, ivec2(start + i, 0), 0).rgb - lab;
+		float dd = dot(d, d);
+		if (dd < best) {
+			best = dd;
+			chosen = start + i;
+		}
+	}
+	return chosen;
 }
 
 vec3 view_normal(vec2 uv, mat4 inv_proj) {
@@ -151,6 +199,12 @@ void fragment() {
 			? pf_normal_from_depth_deriv(pf_view_pos(depth_tex, SCREEN_UV, INV_PROJECTION_MATRIX))
 			: view_normal(SCREEN_UV, INV_PROJECTION_MATRIX);
 		srgb = n * 0.5 + 0.5;
+	} else if (debug_mode == 6) {
+		// Which ramp each pixel was snapped within. Black is "no ramp", and a
+		// surface showing black that should not is the first thing to check
+		// when a material refuses to shade the way its ramp says it should.
+		int rid = read_ramp(SCREEN_UV);
+		srgb = rid < 0 ? vec3(0.0) : vec3(float(rid + 1) / float(max(1, ramp_count)));
 	} else if (debug_mode == 4) {
 		srgb = vec3(texture(mask_tex, SCREEN_UV).a);
 	} else if (debug_mode == 5) {
@@ -179,13 +233,59 @@ void fragment() {
 		// either side of a decision boundary and land on different entries,
 		// so a curved surface comes out speckled instead of shaded.
 		lab = pf_posterize(lab, posterize_levels, posterize_range);
-		if (edge) {
-			lab.x = max(0.0, lab.x - outline_darken);
+		// Snap WITHIN this surface's ramp when it has one.
+		//
+		// Searching the whole palette for the nearest entry lets a shading band
+		// wander between ramps: two neighbouring steps on one material can land
+		// on colours belonging to two different materials, which is where the
+		// last of the chatter comes from. Constraining the search to the ramp
+		// the surface declared makes a shading band a run along one ramp, which
+		// is what a pixel artist would have drawn.
+		//
+		// It also fixes outlines properly. outline.darken_L steps down in Oklab
+		// and re-snaps, so on an already-dark object the darkened colour can
+		// land on the entry it started from and the outline simply disappears
+		// -- which is why darken_L had to be raised to 0.34, a workaround for
+		// not having ramps. With a ramp there is an INDEX to move, so an
+		// outline is one real step down it and cannot land on itself.
+		int rid = read_ramp(SCREEN_UV);
+		bool on_ramp = false;
+		int idx = 0;
+		int start = 0;
+		if (rid >= 0) {
+			vec2 span = texelFetch(ramp_tex, ivec2(rid, 0), 0).rg;
+			start = int(span.x * 255.0 + 0.5);
+			int count = int(span.y * 255.0 + 0.5);
+			float d_ramp;
+			float d_all;
+			int in_ramp = nearest_in_span(lab, start, count, d_ramp);
+			int anywhere = nearest_in_span(lab, 0, palette_size, d_all);
+			// Stay on the ramp unless the ramp is markedly worse. Near
+			// surfaces are always closest to their own ramp and this costs
+			// them nothing; a hazed distant surface is not, and is let go.
+			on_ramp = (d_ramp - d_all) <= ramp_tolerance;
+			idx = on_ramp ? in_ramp : anywhere;
 		}
-		// No trip back through sRGB: the match is an Oklab comparison and the
-		// answer is a palette entry, so converting lab->srgb->lab in between
-		// was two conversions to arrive at the number already in hand.
-		srgb = pf_snap_to_palette(palette_tex, palette_oklab_tex, palette_size, lab);
+		if (on_ramp) {
+			// An outline is one real step DOWN the ramp. darken_L steps in
+			// Oklab and re-snaps, which on an already-dark object can land on
+			// the entry it started from and make the outline disappear -- the
+			// reason darken_L had to be raised to 0.34. With an index to move
+			// there is nothing to tune and nothing to land back on.
+			if (edge) {
+				idx = max(start, idx - 1);
+			}
+			srgb = texelFetch(palette_tex, ivec2(idx, 0), 0).rgb;
+		} else {
+			if (edge) {
+				lab.x = max(0.0, lab.x - outline_darken);
+			}
+			// No trip back through sRGB: the match is an Oklab comparison and
+			// the answer is a palette entry, so converting lab->srgb->lab in
+			// between was two conversions to arrive at the number already in
+			// hand.
+			srgb = pf_snap_to_palette(palette_tex, palette_oklab_tex, palette_size, lab);
+		}
 	}
 
 	ALBEDO = pf_screen_write(srgb);

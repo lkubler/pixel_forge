@@ -41,7 +41,7 @@
 # `debug` is the one to reach for when a frame looks wrong. An outline that
 # does not appear has four possible causes -- no depth, no normals, no mask, or
 # a threshold -- and each debug view rules out one of them in one screenshot.
-# Modes: look, edges, depth, normals, mask, lit.
+# Modes: look, edges, depth, normals, mask, lit, ramps.
 #
 # `oracle` is the one that keeps the two halves honest. tools/quantize.py and
 # shaders/pixel_post.gdshader implement the same look twice, in two languages,
@@ -88,8 +88,8 @@ need_godot() {
 debug_mode() {
 	case "$1" in
 	look) echo 0 ;; edges) echo 1 ;; depth) echo 2 ;;
-	normals) echo 3 ;; mask) echo 4 ;; lit) echo 5 ;;
-	*) echo "unknown debug view '$1' (look edges depth normals mask lit)" >&2; exit 1 ;;
+	normals) echo 3 ;; mask) echo 4 ;; lit) echo 5 ;; ramps) echo 6 ;;
+	*) echo "unknown debug view '$1' (look edges depth normals mask lit ramps)" >&2; exit 1 ;;
 	esac
 }
 
@@ -294,8 +294,16 @@ oracle)
 	# shader and the python reference models no such surface, so leaving it in
 	# compares the colour pipeline against something that was never run
 	# through the colour pipeline.
-	"$GODOT" --path "$PROJECT" -- --shot /tmp/pf_lit.png --debug 5 --no-atmosphere --no-water >/dev/null
-	"$GODOT" --path "$PROJECT" -- --shot /tmp/pf_gpu.png --no-outlines --no-atmosphere --no-water >/dev/null
+	#
+	# Ramps off for the same reason, and it is worth being explicit about it.
+	# The reference is handed a finished colour frame and has no idea which
+	# material any pixel came from, so a per-material ramp snap is not
+	# something it could implement even in principle -- the id arrives through
+	# the normal buffer, which only the GPU has. What this check can still
+	# police is the colour pipeline the two halves DO share: hue shift,
+	# dither, banding, and the nearest-entry search itself.
+	"$GODOT" --path "$PROJECT" -- --shot /tmp/pf_lit.png --debug 5 --no-atmosphere --no-water --no-ramps >/dev/null
+	"$GODOT" --path "$PROJECT" -- --shot /tmp/pf_gpu.png --no-outlines --no-atmosphere --no-water --no-ramps >/dev/null
 	exec python3 tools/oracle.py --look "$LOOK" --lit /tmp/pf_lit.png --gpu /tmp/pf_gpu.png
 	;;
 look)

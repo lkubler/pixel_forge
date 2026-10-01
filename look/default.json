@@ -36,7 +36,9 @@
     "_reserved_note": "Colours that mean something rather than look like something -- greenhouse_idle already uses magenta for the end a leaf is held by and cyan for the end it stands on. They pass the check untouched and the quantizer never pulls them onto the palette. A sentinel that got snapped to the nearest green would fail silently, which is the worst way for it to fail.",
     "_posterize_note": "Flat shading bands, cut before the palette match. 0 turns it off and gives free nearest-match, which on any smooth surface comes out as speckle.",
     "_range_note": "posterize_range is where the bands are SPENT, and getting it wrong is the difference between cel shading and a flat colour. Measured on the demo: 80% of the frame sits between L 0.42 and 0.53 -- so bands cut across the whole 0..1 range put seven of eight of them where there is no image, and the scene collapsed onto one or two colours. It looked like a palette problem and was an arithmetic one. Measure a frame before choosing these two numbers; tools/levels.py prints them.",
-    "_alpha_note": "Binary alpha, always. A soft edge is an off-palette colour that no palette check can catch, because it hides in the coverage rather than the colour."
+    "_alpha_note": "Binary alpha, always. A soft edge is an off-palette colour that no palette check can catch, because it hides in the coverage rather than the colour.",
+    "ramp_tolerance": 0.005,
+    "_ramp_tolerance_note": "How far outside its own ramp a pixel may be dragged before the ramp is abandoned and the whole palette is searched again, in SQUARED Oklab distance. This is what keeps the atmosphere working: haze pulls a distant surface toward the sky colour and a wheat ramp contains no sky colours, so without this the distance fade quietly disappeared and the far field came out as flat as the near one. Measured on grove: 0.02 keeps everything on its ramp and loses the haze entirely, 0.002 lets so much go that the wheat is muddy again, 0.005 keeps the ramps clean and the horizon hazy."
   },
   "stylize": {
     "hue_shift": 0.5,

@@ -75,6 +75,15 @@ func get_material(name: String) -> ShaderMaterial:
 	m.set_shader_parameter("feature", float(d.get("feature", 3.0)))
 	m.set_shader_parameter("contrast", float(d.get("contrast", 0.1)))
 	m.set_shader_parameter("seed", float(d.get("seed", 0.0)))
+	# Which run of palette entries this material shades along. -1 when the
+	# material names no ramp or the palette has none, which the shader reads as
+	# "snap across the whole palette" -- the behaviour everything had before.
+	var ramp := String(d.get("ramp", ""))
+	var rid := _look.ramp_id(ramp) if ramp != "" else -1
+	if ramp != "" and rid < 0:
+		push_warning("material '%s' names ramp '%s', which the palette does not have"
+			% [name, ramp])
+	m.set_shader_parameter("ramp_id", rid)
 	# Texels per world unit IS pixels per world unit. They are the same number
 	# because that is the entire trick: one texel lands on one screen pixel and
 	# never drifts off it.

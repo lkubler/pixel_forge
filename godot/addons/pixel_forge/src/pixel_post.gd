@@ -21,6 +21,10 @@ const SHADER_COMPAT := "res://addons/pixel_forge/shaders/pixel_post_compat.gdsha
 @export var debug_mode: int = 0
 @export var mask_enabled: bool = true
 @export var atmosphere_enabled: bool = true
+## Snap within each surface's own ramp rather than across the whole palette.
+## Off, every pixel searches everything, which is what the python reference
+## does and therefore what `./check.sh oracle` has to compare against.
+@export var ramps_enabled: bool = true
 ## Where the outline pass gets its normals: 0 the normal-roughness buffer,
 ## 1 rebuilt from the depth buffer, 3 rebuilt naively (for measurement only).
 ## Left at 0 this follows the renderer, which is almost always what is wanted;
@@ -87,6 +91,10 @@ func _build_quad() -> void:
 		normals_source = 1
 	_mat.set_shader_parameter("palette_tex", _look.palette)
 	_mat.set_shader_parameter("palette_oklab_tex", _look.palette_oklab)
+	# Ramps are optional: a median-cut palette has none, and the shader falls
+	# back to searching the whole palette when ramp_count is 0.
+	if _look.ramps:
+		_mat.set_shader_parameter("ramp_tex", _look.ramps)
 	_mat.set_shader_parameter("mask_tex", _mask_viewport.get_texture())
 	# Drawn FIRST among transparent surfaces, which is the opposite of the
 	# obvious choice and the only one that works.
@@ -135,6 +143,8 @@ func push_uniforms() -> void:
 	var o: Dictionary = _look.outline()
 	var vp := Vector2(_frame)
 	_mat.set_shader_parameter("palette_size", _look.palette_size)
+	_mat.set_shader_parameter("ramp_count", _look.ramp_count if ramps_enabled else 0)
+	_mat.set_shader_parameter("ramp_tolerance", float(q.get("ramp_tolerance", 0.02)))
 	_mat.set_shader_parameter("posterize_levels", int(q.get("posterize_levels", 8)))
 	var pr: Array = q.get("posterize_range", [0.0, 1.0])
 	_mat.set_shader_parameter("posterize_range", Vector2(float(pr[0]), float(pr[1])))

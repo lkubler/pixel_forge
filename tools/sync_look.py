@@ -52,7 +52,18 @@ def main():
     pal_path = pal_ref if os.path.isabs(pal_ref) else os.path.join(
         os.path.dirname(os.path.abspath(args.look)), pal_ref)
     with open(pal_path) as f:
-        look["quantize"]["palette_colors"] = json.load(f)["colors"]
+        pal = json.load(f)
+    look["quantize"]["palette_colors"] = pal["colors"]
+
+    # The ramps come across too, as {name, start, count} into the colour list.
+    # A palette built by tools/ramp.py already knows which entries belong to
+    # which ramp, and that is the whole input the per-material ramp snap needs
+    # -- without it the runtime would have to infer runs of related colours out
+    # of a flat list, which is guessing at something already written down.
+    # A median-cut palette has no ramps, and the runtime falls back to
+    # searching the whole palette, which is what it did before any of this.
+    if "ramps" in pal:
+        look["quantize"]["palette_ramps"] = pal["ramps"]
 
     # A look may name its own material library. The names in it mean different
     # colours under a different palette, so the library belongs to the look

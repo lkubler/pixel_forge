@@ -189,10 +189,13 @@ build rather than a degradation to apologise for.
 
 ### 4. The open questions, unchanged
 
-- **UI at 640x360.** Deliberately left open — a per-project design choice. The
-  structural question is whether the HUD lives inside the SubViewport
-  (quantized, pixel font, authentic) or outside at native resolution (crisp,
-  visually detached). Both are defensible; they are not interchangeable.
+- **UI is a per-project choice, and that is the decision.** The structural
+  question is whether the HUD lives inside the SubViewport (quantized, pixel
+  font, authentic) or outside at native resolution (crisp, visually detached).
+  Both are defensible, they are not interchangeable, and the owner has decided
+  they should stay that way: one game will want one and another the other, so
+  the addon must not pick. Anything added here has to work either way. This is
+  no longer an open question to resolve; it is a constraint to respect.
 - **Characters: now answered, and the answer is yes.** `./check.sh character`
   builds a rigged humanoid, drives it from the clock and measures it. Skeletal
   animation steps exactly as static geometry does (13 distinct frames a second
@@ -207,8 +210,17 @@ build rather than a degradation to apologise for.
 - **Performance at real scale.** Every number is from small scenes with no
   physics, no scripts and no audio, on one M5. The mask pass renders the scene
   a second time; that is the thing to watch first.
-- **Level authoring.** Scenes are python in Blender. Fine for showcases, not
-  for a game.
+- **Level authoring: answered.** A level is a Node3D of instanced sub-scenes,
+  and `PixelLevel` saves and loads one as an ordinary `.tscn` that opens in the
+  editor. `./check.sh level` round-trips grove and gets back a byte-identical
+  frame. Two things make it work and both failed silently first:
+  owners are set on the DIRECT CHILDREN only (give a glTF instance's children
+  owners and it stops being an instance), and materials are re-applied from
+  names on load rather than serialised (a `material_override` inside an
+  instanced sub-scene is not saved at all, and baking it in would freeze the
+  very thing the asset contract exists to keep loose).
+  Python-in-Blender remains how the showcase GEOMETRY is generated, which is a
+  different job and still the right one for it.
 
 ---
 
@@ -247,6 +259,15 @@ build rather than a degradation to apologise for.
 - **The camera does not use the stepped clock.** Scrolling wants to be smooth
   and the sub-pixel blit keeps it so; stepped characters against a smoothly
   scrolling background is what hand-drawn games have always done.
+- **UI is not the addon's business.** Whether the HUD is inside the SubViewport
+  or outside it is a per-project art decision, and both answers are legitimate.
+  The addon renders a frame and blits it; anything it adds has to leave that
+  choice open.
+- **A level stores what things ARE, not what they look like.** `PixelLevel`
+  saves geometry and names; materials are re-applied from the look on load.
+  That is what lets one level be re-art-directed by swapping a palette, and it
+  is why baking material overrides into a level file would be a regression
+  even where Godot allows it.
 - **Stdlib-only python in `tools/`.** The same files run inside Blender's
   bundled interpreter, and a pipeline needing `pip install` before it can check
   a PNG is a pipeline nobody runs.
@@ -268,6 +289,8 @@ build rather than a degradation to apologise for.
 ./check.sh debug edges       # outlines drawn (white) vs skipped (grey)
 ./check.sh character         # the rigged walker, stepped and measured
 ./check.sh pairing           # does each look aim at colours it HAS
+./check.sh level            # a level survives being saved and reloaded
+./check.sh texture          # the authored-image path still reaches the frame
 ```
 
 `VERIFY.md` lists everything that has actually been run, and — more usefully —

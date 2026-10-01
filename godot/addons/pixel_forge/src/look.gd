@@ -32,6 +32,7 @@ var palette_size: int
 var ramps: Texture2D
 var ramp_count: int = 0
 var _ramp_index: Dictionary = {}
+var _ramp_spans: Array[Vector2i] = []
 
 ## The look this instance actually read, so a caller can say which one it got.
 var source: String
@@ -63,15 +64,23 @@ func _build_ramps(defs: Array) -> void:
 	# way through the normal buffer, so the palette would be the smaller
 	# problem.
 	var img := Image.create(ramp_count, 1, false, Image.FORMAT_RGBA8)
+	_ramp_spans.clear()
 	for i in ramp_count:
 		var d: Dictionary = defs[i]
 		_ramp_index[String(d["name"])] = i
+		_ramp_spans.append(Vector2i(int(d["start"]), int(d["count"])))
 		img.set_pixel(i, 0, Color8(int(d["start"]), int(d["count"]), 0, 255))
 	ramps = ImageTexture.create_from_image(img)
 
 func ramp_id(name: String) -> int:
 	## The ramp a material names, or -1 for "no ramp, snap across everything".
 	return int(_ramp_index.get(name, -1))
+
+func ramp_span(id: int) -> Vector2i:
+	## (first palette entry, how many) for a ramp id.
+	if id < 0 or id >= _ramp_spans.size():
+		return Vector2i.ZERO
+	return _ramp_spans[id]
 
 func ramp_names() -> Array:
 	return _ramp_index.keys()

@@ -129,6 +129,26 @@ vec3 pf_dither(vec3 lab, vec2 pixel, float strength, int levels) {
 	return lab;
 }
 
+vec3 pf_snap_in_span(sampler2D palette_tex, sampler2D palette_oklab_tex,
+		int start, int count, vec3 lab) {
+	// Nearest entry within one ramp. The opaque pipeline reaches this through
+	// the profile id in the roughness channel; a transparent surface writes no
+	// such channel, so it is handed its span directly instead -- which it can
+	// be, because a transparent surface is a dedicated material rather than
+	// one of many sharing a buffer.
+	float best = 1e9;
+	int chosen = start;
+	for (int i = 0; i < count; i++) {
+		vec3 d = texelFetch(palette_oklab_tex, ivec2(start + i, 0), 0).rgb - lab;
+		float dd = dot(d, d);
+		if (dd < best) {
+			best = dd;
+			chosen = start + i;
+		}
+	}
+	return texelFetch(palette_tex, ivec2(chosen, 0), 0).rgb;
+}
+
 vec3 pf_posterize(vec3 lab, int levels, vec2 range) {
 	// Flat bands, cut before the palette match, across the lightness range the
 	// IMAGE occupies rather than across all possible lightness. Spending eight

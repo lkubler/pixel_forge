@@ -57,6 +57,9 @@ var clock: PixelClock
 
 var viewport: SubViewport
 var world: Node3D
+## Where the game's own geometry goes. Children parented to PixelStage land
+## here, and so does anything added with put().
+var level: Node3D
 var camera: PixelCamera
 var post: PixelPost
 ## The key light, once build_lights has made one. The post pass reads its
@@ -92,7 +95,7 @@ func autobuild() -> void:
 	build(look, rig, get_window().size)
 
 	for child in contents:
-		child.reparent(world, false)
+		child.reparent(level, false)
 
 	# Materials are applied HERE and not in each mesh's own _ready, because a
 	# child is ready before its parent is: at the moment a PixelMesh wakes up
@@ -163,6 +166,15 @@ func build(look_in: Look, rig: Dictionary, window: Vector2i) -> void:
 	world = Node3D.new()
 	world.name = "World"
 	viewport.add_child(world)
+
+	# The level is a node of its own, separate from the camera, the lights and
+	# the post-process quad that also live under world. That separation is what
+	# makes a level savable: PixelLevel packs this node, and nobody wants the
+	# renderer's own furniture serialised into a file they opened to move a
+	# crate.
+	level = Node3D.new()
+	level.name = "Level"
+	world.add_child(level)
 
 	camera = PixelCamera.new()
 	world.add_child(camera)
@@ -272,6 +284,8 @@ func attach_post(look_in: Look) -> void:
 	world.add_child(post)
 	post.setup(look_in, camera, viewport.size)
 	post.key_light = key_light
+	post.mats = mats
+	post.push_uniforms()
 
 func material(name: String) -> ShaderMaterial:
 	## The material library by name. A surface in this pipeline is a NAME and a
@@ -286,7 +300,7 @@ func put(mesh: Mesh, pos: Vector3, material_name: String,
 	mi.mesh = mesh
 	mi.material_override = material(material_name)
 	mi.position = pos
-	world.add_child(mi)
+	level.add_child(mi)
 	PixelPost.set_outlined(mi, outlined)
 	return mi
 

@@ -67,11 +67,23 @@ def build(tmp):
 
 
 def tree(path):
+    """Every file under path, as bytes.
+
+    Bytes rather than text because the defaults now carry a PNG: a material may
+    name an authored texture, sync_look copies it in, and reading that as utf-8
+    throws on the first byte of the header.
+    """
     out = {}
     for base, _dirs, files in os.walk(path):
         for f in sorted(files):
+            # .import and .uid are Godot's own bookkeeping, written next to a
+            # resource when the editor first sees it. They are not part of what
+            # this generates, and counting them makes the defaults look stale
+            # the moment anybody opens the project.
+            if f.endswith((".import", ".uid")):
+                continue
             full = os.path.join(base, f)
-            with open(full) as fh:
+            with open(full, "rb") as fh:
                 out[os.path.relpath(full, path)] = fh.read()
     return out
 

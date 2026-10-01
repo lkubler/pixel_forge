@@ -31,6 +31,10 @@
 #   ./check.sh pairing               # does every look aim at colours its own
 #                                    #   palette actually contains
 #   ./check.sh defaults              # regenerate the addon's shipped look
+#   ./check.sh texture               # does the authored-image path actually
+#                                    #   reach the frame, and stay on-palette
+#   ./check.sh level                 # a level survives being written out as a
+#                                    #   .tscn and read back
 #   ./check.sh selftest              # the reference chain, no GPU needed
 #   ./check.sh palette ../greenhouse_idle/sprites    # what colours is art made of
 #   ./check.sh reduce 32 <paths>     # ...cut them down to a palette
@@ -343,6 +347,73 @@ oracle)
 	;;
 look)
 	exec python3 tools/check_look.py --look "$LOOK" "$@"
+	;;
+level)
+	# Levels as ordinary Godot scenes, round-tripped.
+	#
+	# Level authoring was listed as unsolved for a long time -- scenes are
+	# python run inside Blender, which is fine for a showcase one person
+	# regenerates and useless for a game somebody wants to arrange by hand.
+	# PackedScene already does it; what it needs is the two details that fail
+	# quietly, which PixelLevel encapsulates.
+	#
+	# The check is the round trip. Build the demo scene, write it out, read it
+	# back into a fresh run, and compare the frames. They have to match: a save
+	# that loses a transform, flattens an instance or drops a material produces
+	# a level that still renders, just not the one that was saved.
+	#
+	# Run on a showcase scene rather than the demo one, because the demo has
+	# animated objects: the save captures them at rest and the render displaces
+	# them on the first tick, so the two frames differ for a reason that has
+	# nothing to do with saving. grove is 69 static meshes out of a glTF, which
+	# is also what a real level looks like.
+	need_godot
+	python3 tools/sync_look.py --look look/grove.json >/dev/null
+	"$GODOT" --path "$PROJECT" -- --scene grove --shot /tmp/pf_lvl_a.png \
+		--save-level /tmp/pf_level.tscn
+	"$GODOT" --path "$PROJECT" -- --scene grove --shot /tmp/pf_lvl_b.png \
+		--load-level /tmp/pf_level.tscn
+	echo
+	python3 tools/imdiff.py --mode colour --label "built from code vs loaded from a .tscn" \
+		--a /tmp/pf_lvl_a.png --b /tmp/pf_lvl_b.png --pass-at 1.0
+	;;
+texture)
+	# The image-based material path: a motif that is DRAWN rather than
+	# projected from world space.
+	#
+	# Everything else in this pipeline has no UVs on purpose, so this is the
+	# one exception the asset contract allows -- a sign, a face, a decal -- and
+	# it needs a check for the same reason the addon's defaults did: a feature
+	# nothing exercises rots without anybody noticing. This one shipped with no
+	# material using it, no documentation and no test, which is exactly how.
+	#
+	# Two questions, and the second is the one that matters. Is the frame still
+	# palette-exact with an authored texture in it? And does switching the
+	# texture off CHANGE the frame -- because if it does not, the sampler was
+	# never reaching the shader and the first question was being answered by a
+	# flat albedo.
+	need_godot
+	"$GODOT" --path "$PROJECT" -- --shot /tmp/pf_tex_on.png --rig three_quarter >/dev/null
+	"$GODOT" --path "$PROJECT" -- --shot /tmp/pf_tex_off.png --rig three_quarter \
+		--no-textures >/dev/null
+	echo
+	python3 tools/check_look.py --look "$LOOK" -q /tmp/pf_tex_on.png
+	echo
+	python3 tools/imdiff.py --mode colour --label "the image path on vs off" \
+		--a /tmp/pf_tex_off.png --b /tmp/pf_tex_on.png
+	echo
+	python3 - <<-'EOF'
+	import sys; sys.path.insert(0, "tools")
+	import png
+	a = png.read("/tmp/pf_tex_off.png"); b = png.read("/tmp/pf_tex_on.png")
+	moved = sum(1 for i in range(0, len(a.px), 4) if a.px[i:i+3] != b.px[i:i+3])
+	if moved == 0:
+	    print("DEAD: switching the texture off changed nothing. The sampler is")
+	    print("not reaching the shader and the material is rendering its flat")
+	    print("albedo -- which still passes the palette check.")
+	    sys.exit(1)
+	print("ok -- the authored texture reaches the frame (%d pixels depend on it)" % moved)
+	EOF
 	;;
 defaults)
 	# Regenerate the look, palette, materials and rigs the addon ships so that

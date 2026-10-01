@@ -47,6 +47,21 @@ colour it started from. Palettes built by `tools/ramp.py` carry their ramp
 spans already; a median-cut palette has none and everything falls back to
 searching the whole thing.
 
+**Levels** are ordinary Godot scenes. `PixelStage` keeps your geometry under
+its own `level` node, separate from the camera and lights, and `PixelLevel`
+saves and loads that node as a `.tscn` you can open and arrange in the editor.
+A level stores what things ARE -- geometry and material names -- not what they
+look like: materials are re-applied from the look on load, which is what lets
+the same level be re-art-directed by swapping a palette.
+
+A material may also name an authored **texture**, sampled at the model's own
+UVs. That is the exception to "nothing has UVs", and it is for motifs that have
+to be drawn rather than projected: a sign, a face, a decal. The post pass
+quantizes the result exactly as it does a procedural colour -- the texture
+decides which colour a face is, not what colours exist. A textured material
+should NOT name a ramp unless it maps to a single flat region, because a ramp
+constrains it to one run and a motif's whole job is to carry several.
+
 Supply your own look by putting it at `res://look/look.json` (and materials at
 `res://look/materials.json`, rigs in `res://look/rigs/`). Anything you do not
 supply falls back to the addon's copy in `defaults/`.
@@ -67,6 +82,8 @@ rediscover them when something inevitably has to be changed.
 | Forward+ in project settings | `hint_normal_roughness_texture` does not compile anywhere else. See `docs/web-export.md` — the addon now ships a Compatibility variant, but the picture is not yet the same picture. |
 | MSAA, screen-space AA and TAA all off | each averages neighbouring samples, which is the one thing a pixel must never do. |
 | include guards, never `#pragma once` | Godot's shader preprocessor knows exactly one pragma. On any other it abandons preprocessing for the whole shader and the error is `Tokenizer: Unknown character '#'`, pointing at the first directive of the INCLUDING file — a syntax error reported in a file that has nothing wrong with it. |
+| profile ids come from the material NAME | they are written into the roughness channel and therefore into anything serialised. Allocated in the order materials were first requested, a level saved as a `.tscn` baked in ids that addressed different profiles next run. |
+| a level's materials are re-applied, never saved | a `material_override` set on a node inside an instanced sub-scene is not serialised unless that node has an owner, and giving it one stops the sub-scene being an instance. Levels store names; the look decides what they mean. |
 | the ramp id rides the roughness channel | the post pass needs to know which material a pixel came from, and the only buffer it can read that from is normal-roughness. The surface shader is `specular_disabled`, so roughness is written and never read — but only once `Environment.reflected_light_source` is DISABLED. Left on, reflection blur is driven by roughness and writing an id into it moves the lit frame on 31% of pixels. |
 | `screen_is_linear` / `albedo_is_linear` | Forward+ hands the post pass linear values and wants linear back. Compatibility does not, and the two directions do not even have the same answer. Getting it wrong shifts every colour in the frame and leaves the palette check failing by a hair on every pixel, with nothing visibly wrong. |
 
@@ -81,6 +98,8 @@ src/pixel_camera.gd        the pixel-snapped orthographic camera
 src/pixel_clock.gd         the 12fps stepped animation clock
 src/pixel_post.gd          the post pass and the outline mask viewport
 src/pixel_mesh.gd          a mesh that names its material
+src/pixel_level.gd         levels saved and loaded as ordinary .tscn scenes
+src/pixel_animator.gd      drives an AnimationPlayer from the stepped clock
 shaders/pixel_post.gdshader         Forward+ variant
 shaders/pixel_post_compat.gdshader  Compatibility variant
 shaders/pixel_post_core.gdshaderinc the look itself, shared by both

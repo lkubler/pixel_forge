@@ -73,6 +73,17 @@ Built after `greenhouse_idle`, where hand-drawn art was the bottleneck.
   `outline.skip_contrast`. One darkness for every edge is the flattest
   possible choice; `./check.sh debug edges` shows drawn in white and
   deliberately skipped in grey.
+- **Levels are ordinary Godot scenes.** `PixelLevel` saves the geometry under
+  a stage as a `.tscn` you open and arrange in the editor, and reloads it with
+  materials re-applied from the look -- so a level stores what things ARE, and
+  the same level under a different palette is a different-looking level with
+  nothing re-exported. `./check.sh level` round-trips grove and gets a
+  byte-identical frame back.
+- **A drawn motif where a projection will not do.** Almost nothing here has
+  UVs, but a sign or a face has to be authored rather than generated, so a
+  material may name a texture sampled at the model's own UVs. It is quantized
+  like everything else: the texture decides which colour a face is, not what
+  colours exist.
 - **A look that outlives the game.** `look/default.json` is not a project
   asset. Two games sharing it look related with no asset in common.
 
@@ -191,6 +202,8 @@ changes.
 ./check.sh oracle                  # does the GLSL still agree with the python
 ./check.sh pairing                 # does each look aim at colours it HAS
 ./check.sh character               # the one asset with a skeleton
+./check.sh level                   # a level survives a save and reload
+./check.sh texture                 # the authored-image path reaches the frame
 ./check.sh newproject              # the addon in an EMPTY project, nothing else
 ./check.sh normals                 # can normals come from depth instead
 ./check.sh compat                  # how far a web build is from the desktop one

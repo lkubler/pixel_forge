@@ -33,7 +33,10 @@ uniform float texels_per_unit = 32.0;
 uniform float feature = 3.0;      // feature size, in texels
 uniform float contrast : hint_range(0.0, 0.5) = 0.10;
 uniform float seed = 0.0;
-uniform int ramp_id = -1;   // -1: no ramp, snap across the whole palette
+// This surface's entry in the material profile table: which ramp it snaps
+// within, and the lightness range its bands are spent across. -1 for both
+// from the look.
+uniform int profile_id = -1;
 
 // An authored texture, for art that arrives with its colour in an atlas.
 //
@@ -142,7 +145,7 @@ void fragment() {
 		c = texture(albedo_tex, UV).rgb;
 	}
 	ALBEDO = c * (1.0 + (v - 0.5) * 2.0 * contrast);
-	// The ramp this surface belongs to, smuggled out through the roughness
+	// The profile this surface uses, smuggled out through the roughness
 	// channel of the normal buffer so the post pass can snap within one ramp
 	// instead of across the whole palette.
 	//
@@ -156,6 +159,6 @@ void fragment() {
 	// value that has to survive a round trip through it wants more room than
 	// one least-significant bit: 31 ramps is far more than any palette here
 	// has, and the decode can round rather than hope.
-	ROUGHNESS = float(ramp_id + 1) / 32.0;
+	ROUGHNESS = float(profile_id + 1) / 32.0;
 	METALLIC = 0.0;
 }

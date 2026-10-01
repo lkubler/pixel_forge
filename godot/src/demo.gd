@@ -118,10 +118,27 @@ func _build(rig_name: String) -> void:
 	stage.camera.aim_at(target, float(rig.get("distance", 12.0)))
 
 	stage.build_lights(look)
-	if args.has("scene"):
+	if args.has("load-level"):
+		var loaded := PixelLevel.load_level(String(args["load-level"]), stage.world)
+		assert(loaded != null, "no level at %s" % args["load-level"])
+		stage.level.queue_free()
+		stage.level = loaded
+		stage.apply_materials(loaded)
+		_materialise_by_name(loaded, "loaded level")
+		print("[level] loaded %s (%d objects)"
+			% [args["load-level"], loaded.get_child_count()])
+	elif args.has("scene"):
 		_load_showcase(String(args["scene"]))
 	else:
 		_build_scene()
+
+	# Level round-trip, which is what proves PixelLevel actually works: the
+	# scene can be written out as an ordinary .tscn and read back, and the
+	# frame has to come out the same either way.
+	if args.has("save-level"):
+		PixelLevel.save(stage.level, String(args["save-level"]))
+		print("[level] saved %s (%d objects)"
+			% [args["save-level"], stage.level.get_child_count()])
 
 	if not args.has("no-post"):
 		stage.attach_post(look)
@@ -138,6 +155,8 @@ func _build(rig_name: String) -> void:
 		stage.post.atmosphere_enabled = not args.has("no-atmosphere")
 		stage.post.ramps_enabled = not args.has("no-ramps")
 		stage.post.push_uniforms()
+	if args.has("no-textures"):
+		mats.textures_enabled(false)
 
 func _put(mesh: Mesh, pos: Vector3, material: String, outlined: bool = true) -> MeshInstance3D:
 	return stage.put(mesh, pos, material, outlined)
@@ -161,7 +180,22 @@ func _load_showcase(name: String) -> void:
 	var packed: PackedScene = load(String(_scene_def(name)["asset"]))
 	assert(packed != null, "could not load the asset for '%s'" % name)
 	var root := packed.instantiate()
-	stage.world.add_child(root)
+	# Into the LEVEL, not straight into world -- world also holds the camera,
+	# the lights and the post quad, and a level file wants none of them.
+	stage.level.add_child(root)
+	_materialise_by_name(root, name)
+
+func _materialise_by_name(root: Node, label: String) -> void:
+	## Assign materials from the NAMES the geometry carries.
+	##
+	## Called on load as well as on build, because a level file does not store
+	## materials and should not: the glTF carries `thing__material` and the
+	## look decides what that means, so the same level under a different
+	## palette is a different-looking level with no re-export. Baking the
+	## materials into the .tscn would freeze that, and it does not even work --
+	## a material_override set on a node INSIDE an instanced sub-scene is not
+	## serialised unless that node has an owner, and giving it one would stop
+	## the sub-scene being an instance.
 	var assigned := 0
 	var unknown := {}
 	for node in _all_meshes(root):
@@ -189,7 +223,7 @@ func _load_showcase(name: String) -> void:
 		root.add_child(PixelAnimator.new())
 		print("[scene] %s: animated, %d animation(s)"
 			% [name, animator.get_animation_list().size()])
-	print("[scene] %s: %d meshes materialised%s" % [name, assigned,
+	print("[scene] %s: %d meshes materialised%s" % [label, assigned,
 		"" if unknown.is_empty() else "  UNKNOWN MATERIALS: " + str(unknown.keys())])
 
 func _all_meshes(node: Node, out: Array = []) -> Array:
@@ -234,6 +268,20 @@ func _build_scene() -> void:
 	var right := BoxMesh.new()
 	right.size = Vector3(7, 1, 8)
 	_put(right, Vector3(6.5, -0.5, 0), "grass")
+
+	# A SIGN, which is the one thing in this scene that is drawn rather than
+	# projected. Everything else gets its surface from world-space procedural
+	# patterns and has no UVs at all; a motif has to be authored, so the `sign`
+	# material samples look/textures/sign.png at the quad's own UVs. A QuadMesh
+	# one unit across maps 0..1 over 32 texels at 32 pixels per unit, which is
+	# the same one-texel-per-pixel lock everything else gets for free.
+	var sign_quad := QuadMesh.new()
+	sign_quad.size = Vector2(1.0, 1.0)
+	var sign := _put(sign_quad, Vector3(4.6, 1.1, 2.6), "sign")
+	sign.rotation_degrees = Vector3(0, -22, 0)
+	var post := BoxMesh.new()
+	post.size = Vector3(0.12, 1.2, 0.12)
+	_put(post, Vector3(4.6, 0.0, 2.6), "wood")
 
 	# The pond floor RISES to meet the water at both edges. Without that there
 	# is no shore, only a wall -- and foam is defined as "almost no water

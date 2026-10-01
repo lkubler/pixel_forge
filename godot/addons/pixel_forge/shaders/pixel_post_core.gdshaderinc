@@ -34,6 +34,11 @@ uniform sampler2D palette_oklab_tex : filter_nearest;
 // means the palette has no ramps and every pixel snaps across all of it.
 uniform sampler2D ramp_tex : filter_nearest;
 uniform int ramp_count = 0;
+// One texel per MATERIAL: r = first palette entry of its ramp, g = how many
+// (0 for none), b and a = the lightness range its bands are spent across, with
+// a of 0 meaning "use the global range".
+uniform sampler2D profile_tex : filter_nearest;
+uniform int profile_count = 0;
 // How far outside its own ramp a pixel is allowed to be dragged before the
 // ramp is abandoned and the whole palette is searched again. In SQUARED Oklab
 // distance, so 0.02 is about 0.14 apart.
@@ -127,21 +132,22 @@ float view_depth(vec2 uv, mat4 inv_proj) {
 	return -(view.z / view.w);
 }
 
-int read_ramp(vec2 uv) {
+int read_profile(vec2 uv) {
 	// Decoded from the roughness channel the surface shader wrote. Rounding
 	// rather than truncating is the point of encoding in steps of 1/32: an
 	// 8-bit round trip moves the value a little, and a truncate would drop a
 	// ramp to its neighbour on exactly the pixels where it mattered.
-	if (ramp_count <= 0) {
+	if (profile_count <= 0) {
 		return -1;
 	}
 #ifdef PF_NORMAL_BUFFER
 	int id = int(round(texture(normal_tex, uv).w * 32.0)) - 1;
-	return (id >= 0 && id < ramp_count) ? id : -1;
+	return (id >= 0 && id < profile_count) ? id : -1;
 #else
 	// No normal buffer means no roughness channel to have smuggled it through.
-	// Under Compatibility every pixel snaps across the whole palette, exactly
-	// as it did before ramps existed. See docs/web-export.md.
+	// Under Compatibility every pixel snaps across the whole palette with the
+	// global band range, exactly as it did before any of this. See
+	// docs/web-export.md.
 	return -1;
 #endif
 }
@@ -277,8 +283,8 @@ void fragment() {
 		// Which ramp each pixel was snapped within. Black is "no ramp", and a
 		// surface showing black that should not is the first thing to check
 		// when a material refuses to shade the way its ramp says it should.
-		int rid = read_ramp(SCREEN_UV);
-		srgb = rid < 0 ? vec3(0.0) : vec3(float(rid + 1) / float(max(1, ramp_count)));
+		int pid = read_profile(SCREEN_UV);
+		srgb = pid < 0 ? vec3(0.0) : vec3(float(pid + 1) / float(max(1, profile_count)));
 	} else if (debug_mode == 4) {
 		srgb = vec3(texture(mask_tex, SCREEN_UV).a);
 	} else if (debug_mode == 5) {
@@ -303,11 +309,25 @@ void fragment() {
 		// perturbs which band a pixel falls into, so applying it afterwards
 		// would move pixels off the bands instead of between them.
 		lab = pf_dither(lab, FRAGCOORD.xy - dither_offset, dither_strength, posterize_levels);
+
+		// The band range can be overridden per material. One range for a whole
+		// frame is listed in VERIFY.md as a sharp edge and the sign is what
+		// made it concrete: the demo spends its bands across L 0.10..0.60,
+		// where its geometry lives, and an authored motif at L 0.76 was
+		// clamped into the top band and snapped back onto the board behind it.
+		vec2 band_range = posterize_range;
+		int early_pid = read_profile(SCREEN_UV);
+		if (early_pid >= 0) {
+			vec4 prof = texelFetch(profile_tex, ivec2(early_pid, 0), 0);
+			if (prof.a > 0.0) {
+				band_range = vec2(prof.b, prof.a);
+			}
+		}
 		// Flat bands BEFORE the palette match. Free nearest-match across a
 		// smooth gradient is chaotic -- two neighbours a hair apart fall
 		// either side of a decision boundary and land on different entries,
 		// so a curved surface comes out speckled instead of shaded.
-		lab = pf_posterize(lab, posterize_levels, posterize_range);
+		lab = pf_posterize(lab, posterize_levels, band_range);
 		// Snap WITHIN this surface's ramp when it has one.
 		//
 		// Searching the whole palette for the nearest entry lets a shading band
@@ -323,25 +343,29 @@ void fragment() {
 		// -- which is why darken_L had to be raised to 0.34, a workaround for
 		// not having ramps. With a ramp there is an INDEX to move, so an
 		// outline is one real step down it and cannot land on itself.
-		int rid = read_ramp(SCREEN_UV);
+		int pid = read_profile(SCREEN_UV);
 		bool on_ramp = false;
 		int idx = 0;
 		int start = 0;
 		int count = 0;
 
 		// The background is sky, and the sky has a ramp of its own. Nothing
-		// was drawn here, so there is no ramp id to read -- the depth buffer
+		// was drawn here, so there is no profile to read -- the depth buffer
 		// is the only thing that knows.
 		bool background = sky_ramp >= 0
 			&& view_depth(SCREEN_UV, INV_PROJECTION_MATRIX) >= depth_range * 0.99;
+
 		if (background) {
-			rid = sky_ramp;
+			ivec2 sky = ramp_span(sky_ramp);
+			start = sky.x;
+			count = sky.y;
+		} else if (pid >= 0) {
+			vec4 prof = texelFetch(profile_tex, ivec2(pid, 0), 0);
+			start = int(prof.r * 255.0 + 0.5);
+			count = int(prof.g * 255.0 + 0.5);
 		}
 
-		if (rid >= 0) {
-			ivec2 span = ramp_span(rid);
-			start = span.x;
-			count = span.y;
+		if (count > 0) {
 			float d_ramp;
 			int in_ramp = nearest_in_span(lab, start, count, d_ramp);
 
@@ -350,7 +374,7 @@ void fragment() {
 			// as the atmosphere pulls a pixel toward the sky colour, the sky
 			// entries simply start winning the same nearest-in-Oklab contest
 			// everything else is decided by.
-			if (sky_ramp >= 0 && sky_ramp != rid) {
+			if (sky_ramp >= 0 && !background) {
 				ivec2 sky = ramp_span(sky_ramp);
 				float d_sky;
 				int in_sky = nearest_in_span(lab, sky.x, sky.y, d_sky);

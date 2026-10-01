@@ -172,13 +172,14 @@ def check_pairing(look, look_path):
             if ramp is not None and ramp not in ramps:
                 problems.append("material '%s' names ramp '%s', which the palette lacks"
                                 % (name, ramp))
-            elif ramp is None and d.get("shader", "surface") == "surface":
-                # Only surface materials can carry a ramp. The ramp id travels
-                # out through the roughness channel of the normal buffer, which
-                # a transparent surface never writes -- water quantizes itself
-                # inside its own shader instead, across the whole palette. That
-                # is a real gap rather than a rule, and it is listed under what
-                # is not verified rather than excused here.
+            elif ramp is None and d.get("shader", "surface") == "surface" \
+                    and not d.get("texture"):
+                # Two exemptions, both deliberate. A TEXTURED material carries
+                # several colours by design -- a motif spans whatever ramps it
+                # was drawn with, and constraining it to one is what made the
+                # sign render as a blank board. And a transparent one cannot
+                # reach the profile table at all, since the id travels through
+                # the normal buffer; it is handed its span directly instead.
                 problems.append("material '%s' names no ramp, so it snaps across the "
                                 "whole palette" % name)
 

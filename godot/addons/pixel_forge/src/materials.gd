@@ -19,6 +19,26 @@ var _shader: Shader
 var _defs: Dictionary
 var _cache: Dictionary = {}
 var _animated: Array = []
+## Materials that sample an authored texture, so the path can be switched off
+## and the frame compared -- a feature with no way to turn it off has no way to
+## prove it is doing anything.
+var _textured: Array = []
+
+## One entry per material, in the order get_material first built them: the
+## ramp it snaps within, and the lightness range its bands are spent across.
+## The index into this IS the id the surface shader writes into the roughness
+## channel, so the post pass can look up both without a second scene pass.
+##
+## It used to carry only the ramp. Bands stayed global, which is listed in
+## VERIFY.md as a sharp edge -- one band count for a whole frame, when a scene
+## mixing a large flat wall with a small bright motif wants two. The sign made
+## it concrete: the demo's range is spent across L 0.10..0.60 where its
+## geometry lives, and a gold arrow at L 0.76 was clamped into the top band and
+## snapped back onto the plate it was drawn on.
+var _profiles: Array = []
+var _profile_tex: ImageTexture
+var _profile_dirty := true
+var _profile_index: Dictionary = {}
 var _tpu: float
 
 var _look: Look
@@ -31,6 +51,7 @@ func _init(look: Look) -> void:
 	var text := FileAccess.get_file_as_string(path)
 	assert(text != "", "no materials at %s" % path)
 	_defs = JSON.parse_string(text)["materials"]
+	_build_profiles()
 
 static func library_path() -> String:
 	## The project's library if it has one, the addon's otherwise.
@@ -79,11 +100,10 @@ func get_material(name: String) -> ShaderMaterial:
 	# material names no ramp or the palette has none, which the shader reads as
 	# "snap across the whole palette" -- the behaviour everything had before.
 	var ramp := String(d.get("ramp", ""))
-	var rid := _look.ramp_id(ramp) if ramp != "" else -1
-	if ramp != "" and rid < 0:
+	if ramp != "" and _look.ramp_id(ramp) < 0:
 		push_warning("material '%s' names ramp '%s', which the palette does not have"
 			% [name, ramp])
-	m.set_shader_parameter("ramp_id", rid)
+	m.set_shader_parameter("profile_id", profile_id(name))
 
 	# An authored texture, for art whose colour lives in an atlas rather than
 	# in a material name.
@@ -102,8 +122,7 @@ func get_material(name: String) -> ShaderMaterial:
 		else:
 			m.set_shader_parameter("albedo_tex", tex)
 			m.set_shader_parameter("use_texture", true)
-			if ramp == "":
-				m.set_shader_parameter("ramp_id", -1)
+			_textured.append(m)
 	# Texels per world unit IS pixels per world unit. They are the same number
 	# because that is the entire trick: one texel lands on one screen pixel and
 	# never drifts off it.
@@ -133,6 +152,87 @@ func _build_water(m: ShaderMaterial, d: Dictionary) -> void:
 	m.set_shader_parameter("posterize_levels", int(q.get("posterize_levels", 8)))
 	var pr: Array = q.get("posterize_range", [0.0, 1.0])
 	m.set_shader_parameter("posterize_range", Vector2(float(pr[0]), float(pr[1])))
+
+	# Water can name a ramp like anything else. It cannot reach the profile
+	# table -- the id travels through the normal buffer and a transparent
+	# surface never writes one -- so its span is handed over directly.
+	var wramp := String(d.get("ramp", ""))
+	var wid := _look.ramp_id(wramp) if wramp != "" else -1
+	var wspan := _look.ramp_span(wid) if wid >= 0 else Vector2i.ZERO
+	if wramp != "" and wid < 0:
+		push_warning("water material names ramp '%s', which the palette lacks" % wramp)
+	m.set_shader_parameter("water_ramp", wspan)
+
+func _build_profiles() -> void:
+	## One profile per material in the library, allocated up front in SORTED
+	## NAME ORDER.
+	##
+	## Up front and sorted, rather than lazily as each material is first asked
+	## for, because the id is written into the roughness channel and therefore
+	## into anything that gets serialised. Allocating on demand made the id
+	## depend on the order a scene happened to request its materials -- so a
+	## level saved as a .tscn baked in ids that addressed different profiles
+	## the next run, and came back with the wrong ramps and the wrong band
+	## ranges. The round-trip check is what caught it.
+	##
+	## Every material gets one, including those with no ramp: the id has to
+	## address a MATERIAL rather than a ramp, or a material without a ramp has
+	## no way to say anything about its own bands. That is the sign's case --
+	## it spans wood, accent and neutral, so no single ramp is right for it,
+	## and it still needs a wider band range than the scene around it.
+	_profiles.clear()
+	_profile_index.clear()
+	var names := _defs.keys()
+	names.sort()
+	for name in names:
+		var d: Dictionary = _defs[name]
+		var ramp := String(d.get("ramp", ""))
+		var rid := _look.ramp_id(ramp) if ramp != "" else -1
+		var span := _look.ramp_span(rid) if rid >= 0 else Vector2i.ZERO
+		var lo := 0.0
+		var hi := 0.0
+		if d.has("posterize_range"):
+			var pr: Array = d["posterize_range"]
+			lo = float(pr[0])
+			hi = float(pr[1])
+		_profile_index[String(name)] = _profiles.size()
+		_profiles.append({"name": String(name), "start": span.x, "count": span.y,
+						  "lo": lo, "hi": hi})
+	_profile_dirty = true
+
+func profile_id(name: String) -> int:
+	return int(_profile_index.get(name, -1))
+
+func profiles() -> Texture2D:
+	## r = first palette entry of the ramp, g = how many (0 for no ramp),
+	## b and a = the lightness range the bands are spent across, as bytes, with
+	## a of 0 meaning "use the look's global range".
+	if _profile_tex and not _profile_dirty:
+		return _profile_tex
+	if _profiles.is_empty():
+		return null
+	var img := Image.create(_profiles.size(), 1, false, Image.FORMAT_RGBA8)
+	for i in _profiles.size():
+		var p: Dictionary = _profiles[i]
+		img.set_pixel(i, 0, Color8(int(p["start"]), int(p["count"]),
+								   int(round(float(p["lo"]) * 255.0)),
+								   int(round(float(p["hi"]) * 255.0))))
+	_profile_tex = ImageTexture.create_from_image(img)
+	_profile_dirty = false
+	return _profile_tex
+
+func profile_count() -> int:
+	return _profiles.size()
+
+func textures_enabled(on: bool) -> void:
+	## Switch the image path off, leaving every material's flat albedo. Used by
+	## `./check.sh texture` as the counter-test: if the frame is identical with
+	## it off, the texture was never reaching the shader.
+	for m in _textured:
+		m.set_shader_parameter("use_texture", on)
+
+func textured_count() -> int:
+	return _textured.size()
 
 func set_frame(frame: Vector2i) -> void:
 	## The water's refraction offset is in texels and has to become a UV, so

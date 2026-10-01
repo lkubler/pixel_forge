@@ -71,11 +71,37 @@ def main():
     mats = os.path.join(os.path.dirname(os.path.abspath(args.look)),
                         look.get("materials", "materials.json"))
     if os.path.exists(mats):
-        shutil.copyfile(mats, os.path.join(dest, "materials.json"))
         with open(mats) as f:
-            print("mats   -> %s (%d materials)"
-                  % (os.path.relpath(os.path.join(dest, "materials.json"), ROOT),
-                     len(json.load(f)["materials"])))
+            lib = json.load(f)
+
+        # A material may name an authored texture. Godot cannot read above
+        # res://, so the file has to be copied in and the path rewritten --
+        # the same problem the palette has, solved the same way. Left as a
+        # repo-relative path it loads as null and the material silently falls
+        # back to its flat albedo, which looks like the texture not working
+        # rather than like the texture not being there.
+        copied = 0
+        for name, d in lib.get("materials", {}).items():
+            ref = d.get("texture")
+            if not ref or ref.startswith("res://"):
+                continue
+            src = ref if os.path.isabs(ref) else os.path.join(ROOT, ref)
+            if not os.path.exists(src):
+                print("mats   !! material '%s' names a texture that is not there: %s"
+                      % (name, ref))
+                continue
+            texdir = os.path.join(dest, "textures")
+            os.makedirs(texdir, exist_ok=True)
+            shutil.copyfile(src, os.path.join(texdir, os.path.basename(src)))
+            d["texture"] = "res://look/textures/%s" % os.path.basename(src)
+            copied += 1
+
+        with open(os.path.join(dest, "materials.json"), "w") as f:
+            json.dump(lib, f, indent=2)
+        print("mats   -> %s (%d materials%s)"
+              % (os.path.relpath(os.path.join(dest, "materials.json"), ROOT),
+                 len(lib["materials"]),
+                 "" if copied == 0 else ", %d texture(s) copied" % copied))
 
     sc = os.path.join(os.path.dirname(os.path.abspath(args.look)), "scenes.json")
     if os.path.exists(sc):

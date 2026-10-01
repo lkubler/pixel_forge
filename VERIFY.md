@@ -45,6 +45,11 @@ Everything below was executed on this machine — Godot 4.7.2, Metal, Forward+.
 | the roughness channel is free | with `reflected_light_source` DISABLED, the lit frame is byte-identical whether the surface shader writes ROUGHNESS = 1.0 or a ramp id: 57600/57600 pixels. Before disabling it, 31% differed |
 | light-aware outlines | grove, 3625 edges found: at skip_contrast 0.40, 3258 drawn and 367 skipped. Lit edges take a rim UP the ramp, shadowed ones a step DOWN; 99.05% of the frame is unchanged because outlines are 1.4% of it |
 | cost of both | 320x180, clean reading: whole look +0.74 ms, outline pass +0.37 ms, mask viewport +0.78 ms. The ramp search and the four contrast taps are below the noise |
+| the authored-image path | `./check.sh texture` -- a sign sampled from look/textures/sign.png: palette-exact, and switching the texture off changes 219 pixels, so the sampler demonstrably reaches the frame |
+| per-material band ranges | the sign's gold arrow survives quantization on its own range where the scene's range clamped it away |
+| a level round trip | `./check.sh level` -- grove saved as a .tscn and read back into a fresh run: 230400/230400 pixels identical |
+| water within a ramp | grove still 1/1 on its own palette with the water constrained to the water ramp |
+| the addon defaults are current | `./check.sh newproject` refuses to run against stale ones |
 
 `./check.sh selftest` needs no GPU, no Godot and no network. `./check.sh
 oracle` needs Godot and is the one that matters most.
@@ -133,6 +138,49 @@ work, which is doing more here than it does anywhere in either showcase scene.
 A character wants either several materials or a ramp with more range in it.
 That is art direction and it is not a pipeline problem, but it is the thing to
 know before modelling one.
+
+## Three things a thrown-away demo found
+
+Building an isometric demo on free asset packs was meant to answer what the
+pipeline does with art it did not author. It answered that, and turned up three
+bugs in the pipeline itself that nothing here was positioned to see.
+
+| | |
+|---|---|
+| the addon shipped a STALE look | `defaults/` is generated and had not been regenerated since the day it was written, so ramps, the sky ramp, the ramp tolerance and light-aware outlines were all absent from any project installing the addon. Nine of ten materials had no ramp. `./check.sh newproject` passed throughout, because a frame rendered with half the look switched off is still palette-exact -- the test was asking a question the bug could answer correctly. `tools/sync_defaults.py --check` now refuses to let it rot |
+| the blit kept the size it was born with | `PixelStage` worked out its zoom once, in `build()`. Going fullscreen left the picture the size it had been in a 1280x720 window, marooned mid-screen. Recomputed every frame now |
+| profile ids were positional | allocated in the order materials were first requested, so a level saved as a `.tscn` baked in ids that addressed different profiles the next run and came back with the wrong ramps and band ranges. `./check.sh level` caught it: 92.2% identical. Ids are derived from the material NAME now and the round trip is byte-exact |
+
+## Per-material band ranges, and the sign that needed one
+
+`posterize_levels` and `posterize_range` were global -- listed here as a sharp
+edge, "one band count for the whole frame; a scene mixing a large flat wall
+with a small detailed prop wants two". The sign made it concrete rather than
+theoretical.
+
+The demo scene spends its bands across L 0.10..0.60, which is measured and
+right for its geometry. An authored motif does not live there: the sign's gold
+arrow sits at L 0.76, was clamped into the top band, and snapped back onto the
+board it was drawn on. The sign rendered as a blank plank and passed the
+palette check while doing it.
+
+The ramp lookup texture grew into a per-MATERIAL profile table -- ramp span in
+r and g, band range in b and a -- addressed by the same id that already
+travelled through the roughness channel. A material can now say where its own
+bands are spent. `./check.sh texture` is the counter-test: it renders the
+frame with the image path on and off and fails if switching it off changes
+nothing, because a material falling back to its flat albedo still passes every
+other check.
+
+Two rules fell out, both learned by looking rather than reasoning:
+
+- **A textured motif must NOT name a ramp.** The sign was first given `wood`,
+  because its plate is wooden, and the gold arrow snapped into the wood run
+  and vanished. A ramp is right for a material that IS one colour and exactly
+  wrong for a texture whose job is to carry several.
+- **Ground is the opposite case.** It maps to a single flat region of an
+  atlas, so it has no per-face colour to protect and wants both a ramp and a
+  procedural surface pattern.
 
 ## The sky was rendering in lake and rock colours
 
@@ -314,10 +362,11 @@ ground is geometry, not taste.
   numbers.** Both were swept and both were chosen by eye on one scene, in a
   still. They are defensible defaults and they are art decisions sitting in the
   look file for exactly that reason.
-- **Water does not snap within a ramp.** The ramp id travels out through the
-  roughness channel of the normal buffer, which a transparent surface never
-  writes, so water quantizes itself across the whole palette. `./check.sh
-  pairing` reports it rather than excusing it.
+- **Whether water on a ramp is right in motion.** Water now snaps within a
+  ramp it names -- its span is handed over directly, since a transparent
+  surface writes no roughness channel to carry a profile id. It keeps a pond
+  reading as one material however much the bank behind it varies, and it has
+  not been judged with the view through the water changing at speed.
 - **The light rim in motion.** A rim that depends on the dot product of a
   normal and the key light will pop as an object turns. It has not been looked
   at with anything rotating.

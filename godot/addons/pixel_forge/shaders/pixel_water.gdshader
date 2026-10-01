@@ -45,6 +45,11 @@ uniform sampler2D palette_oklab_tex : filter_nearest;
 uniform int palette_size = 32;
 uniform int posterize_levels = 8;
 uniform vec2 posterize_range = vec2(0.0, 1.0);
+// The ramp this water snaps within: first palette entry, how many. A count of
+// 0 means no ramp and a search of the whole palette, which is what water did
+// before -- and it showed, because a surface that blends with everything
+// behind it can wander anywhere in the palette as the view through it changes.
+uniform ivec2 water_ramp = ivec2(0, 0);
 
 uniform vec3 shallow : source_color = vec3(0.42, 0.63, 0.72);
 uniform vec3 deep : source_color = vec3(0.15, 0.27, 0.44);
@@ -169,8 +174,10 @@ void fragment() {
 	// because the post pass cannot reach this surface.
 	vec3 lab = pf_posterize(pf_srgb_to_oklab(c), posterize_levels, posterize_range);
 
-	ALBEDO = pf_screen_write(
-		pf_snap_to_palette(palette_tex, palette_oklab_tex, palette_size, lab));
+	vec3 snapped = water_ramp.y > 0
+		? pf_snap_in_span(palette_tex, palette_oklab_tex, water_ramp.x, water_ramp.y, lab)
+		: pf_snap_to_palette(palette_tex, palette_oklab_tex, palette_size, lab);
+	ALBEDO = pf_screen_write(snapped);
 	ALPHA = 1.0;
 	ROUGHNESS = 1.0;
 	METALLIC = 0.0;

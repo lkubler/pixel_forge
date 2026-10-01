@@ -45,6 +45,9 @@ var _camera: Camera3D
 ## Set by PixelStage. Null is fine -- the light-aware outline simply does not
 ## engage, and every edge is drawn dark as it always was.
 var key_light: DirectionalLight3D
+## The material library, for the per-material profile table. Set by PixelStage.
+var mats: Materials
+var _pushed_profiles := -1
 
 var _frame: Vector2i
 
@@ -147,6 +150,7 @@ func push_uniforms() -> void:
 	var vp := Vector2(_frame)
 	_mat.set_shader_parameter("palette_size", _look.palette_size)
 	_mat.set_shader_parameter("ramp_count", _look.ramp_count if ramps_enabled else 0)
+	_push_profiles()
 	_mat.set_shader_parameter("ramp_tolerance", float(q.get("ramp_tolerance", 0.02)))
 	# The ramp the sky and the haze belong to. -1 when the look does not name
 	# one, which puts the background back on a search of the whole palette.
@@ -197,7 +201,27 @@ func push_uniforms() -> void:
 	_mat.set_shader_parameter("depth_threshold",
 		float(o.get("depth_threshold", 0.004)) * float(_camera.far))
 
+func _push_profiles() -> void:
+	## The per-material table: which ramp each material snaps within and the
+	## band range it spends its levels across.
+	##
+	## Materials are built lazily, the first time a name is asked for, so this
+	## table grows as a scene is populated. Pushed once at setup it would
+	## describe whatever had been built by then -- which is usually nothing --
+	## and every surface would fall back to the global range without a word.
+	if mats == null or not ramps_enabled:
+		_mat.set_shader_parameter("profile_count", 0)
+		_pushed_profiles = 0
+		return
+	var tex := mats.profiles()
+	if tex:
+		_mat.set_shader_parameter("profile_tex", tex)
+	_mat.set_shader_parameter("profile_count", mats.profile_count())
+	_pushed_profiles = mats.profile_count()
+
 func _process(_delta: float) -> void:
+	if mats and _mat and mats.profile_count() != _pushed_profiles:
+		_push_profiles()
 	if _mask_viewport:
 		# A viewport set to UPDATE_ALWAYS re-renders the whole scene every
 		# frame whether or not anything reads it. Switching it off when the

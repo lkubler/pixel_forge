@@ -50,7 +50,9 @@
       "wrinkle_cut": 0.64,
       "refraction": 2.0,
       "alpha_shallow": 0.38,
-      "alpha_deep": 0.84
+      "alpha_deep": 0.84,
+      "ramp": "water",
+      "_ramp_note": "Water snaps within its own ramp now. It blends with whatever is behind it, so without one its colour wandered the whole palette as the view through it changed -- which is listed in VERIFY.md as a known gap. The ramp keeps a pond reading as one material however much the bank behind it varies."
     }
   },
   "_feature_note": "At 20 pixels per unit a feature of 2 is a 2-pixel speckle over a 40-unit field, which reads as noise rather than as wheat. Features are in texels, so they do not scale with the scene -- a landscape wants larger numbers than a room.",

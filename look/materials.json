@@ -89,7 +89,9 @@
       "wrinkle_cut": 0.7,
       "alpha_shallow": 0.55,
       "alpha_deep": 0.9,
-      "refraction": 2.0
+      "refraction": 2.0,
+      "ramp": "sky",
+      "_ramp_note": "Water snaps within its own ramp now. It blends with whatever is behind it, so without one its colour wandered the whole palette as the view through it changed -- which is listed in VERIFY.md as a known gap. The ramp keeps a pond reading as one material however much the bank behind it varies."
     },
     "flat": {
       "pattern": 0,
@@ -99,6 +101,20 @@
       "tint": "#4a6085",
       "tint_mix": 0.0,
       "ramp": "sky"
+    },
+    "sign": {
+      "shader": "surface",
+      "texture": "look/textures/sign.png",
+      "albedo": "#9c633b",
+      "pattern": 0,
+      "contrast": 0.04,
+      "_note": "The one authored texture in the repo, and the exception the asset contract has always allowed for: a motif that has to be DRAWN rather than projected -- a sign, a face, a decal. Sampled at the model's own UVs, nearest-filtered, and quantized by the post pass exactly like a procedural colour. The texture decides which colour a face is; it does not decide what colours exist.",
+      "_ramp_note": "No ramp, deliberately, and this one was learned by looking. The sign was first given the 'wood' ramp because its plate is wooden -- and the gold arrow on it then snapped into the wood run and disappeared, leaving a blank board. A ramp constrains a surface to one coherent set of colours, which is right for a material that IS one colour and exactly wrong for a texture whose whole job is to carry several. Ground maps to a single flat atlas region and wants a ramp; a motif does not.",
+      "posterize_range": [
+        0.1,
+        0.95
+      ],
+      "_posterize_note": "Its own band range. The scene's is spent across L 0.10..0.60, where its geometry lives, and this sign's gold arrow sits at 0.76 -- under the scene's range it was clamped into the top band and snapped back onto the board behind it, so the sign rendered blank. An authored motif has no rendered gradients for a narrow range to tame; it wants the range its own art occupies."
     }
   },
   "_water_note": "foam_depth and depth_fade are measured ALONG THE VIEW RAY, not vertically. A shelf 0.18 units under the surface is 0.36 of water away at a 30 degree camera and 0.18 at a side-on one, so the same pond foams differently per rig. Tune foam_depth against the rig the game actually ships in.",

@@ -55,6 +55,20 @@ uniform bool mask_enabled = true;
 uniform float depth_threshold = 0.05;
 uniform float normal_threshold = 0.55;
 uniform float outline_darken = 0.18;
+// Which way the key light points, in VIEW space, because the normal buffer is.
+// Pushed every frame by pixel_post.gd, since the camera moves.
+uniform vec3 key_dir_view = vec3(0.0, 0.0, 1.0);
+// A light rim on the lit side of an edge instead of the same dark line all the
+// way round. One darkness for every edge is the flattest possible choice:
+// a drawn outline is dark where the form turns away from the light and bright
+// where it catches it, and that single difference does more for volume than
+// any amount of extra shading band.
+uniform bool outline_lit_rim = false;
+// Skip the outline where the picture already has this much lightness
+// difference across the edge, in Oklab L. An outline between a bright sky and
+// a dark tree is drawing a line that was already there, and at this resolution
+// it reads as a thickened silhouette rather than as definition. 0 never skips.
+uniform float outline_skip_contrast = 0.0;
 uniform float hue_shift = 0.0;
 uniform float shadow_hue_rad = 4.85;
 uniform float light_hue_rad = 1.43;
@@ -131,6 +145,24 @@ int nearest_in_span(vec3 lab, int start, int count, out float best) {
 	return chosen;
 }
 
+float edge_contrast(vec2 uv, float l_here) {
+	// The biggest lightness step to any of the four neighbours, measured on the
+	// LIT frame rather than on the quantized one -- the question is whether the
+	// picture already separates these two surfaces, and after banding it would
+	// be the quantizer's answer rather than the image's.
+	//
+	// Four taps, and they only happen on pixels the edge test already marked,
+	// which is around 1% of a frame.
+	float worst = 0.0;
+	vec2 offs[4] = {vec2(texel.x, 0.0), vec2(-texel.x, 0.0),
+					vec2(0.0, texel.y), vec2(0.0, -texel.y)};
+	for (int i = 0; i < 4; i++) {
+		float l = pf_srgb_to_oklab(pf_screen_read(screen_tex, uv + offs[i])).x;
+		worst = max(worst, abs(l_here - l));
+	}
+	return worst;
+}
+
 vec3 view_normal(vec2 uv, mat4 inv_proj) {
 	if (normals_source == 1) {
 		return pf_normal_from_depth(depth_tex, uv, texel, inv_proj);
@@ -184,11 +216,32 @@ void fragment() {
 	// conversion and the palette match is done against numbers that look
 	// nothing like the colours anybody chose.
 	vec3 srgb = pf_screen_read(screen_tex, SCREEN_UV);
-	bool edge = outlines_enabled && is_edge(SCREEN_UV, INV_PROJECTION_MATRIX)
+	bool edge_found = outlines_enabled && is_edge(SCREEN_UV, INV_PROJECTION_MATRIX)
 		&& (!mask_enabled || texture(mask_tex, SCREEN_UV).a > 0.5);
 
+	// An outline that knows about the light. Decided on the LIT frame, before
+	// any of the look has moved the colours around.
+	//
+	//   skipped   where the picture already separates the two surfaces
+	//   rim up    where the surface faces the key light
+	//   step down everywhere else, which is the old behaviour
+	bool edge = edge_found;
+	if (edge && outline_skip_contrast > 0.0
+			&& edge_contrast(SCREEN_UV, pf_srgb_to_oklab(srgb).x) > outline_skip_contrast) {
+		edge = false;
+	}
+	bool rim_up = false;
+	if (edge && outline_lit_rim) {
+		rim_up = dot(normalize(view_normal(SCREEN_UV, INV_PROJECTION_MATRIX)),
+					 normalize(key_dir_view)) > 0.0;
+	}
+
 	if (debug_mode == 1) {
-		srgb = edge ? vec3(1.0) : vec3(0.0);
+		// White is an outline that gets drawn, GREY is one the edge test found
+		// and skip_contrast threw away. Showing only the first would make a
+		// deliberately-skipped outline look like an outline the pass failed to
+		// find, which are two completely different bugs.
+		srgb = edge ? vec3(1.0) : (edge_found ? vec3(0.45) : vec3(0.0));
 	} else if (debug_mode == 2) {
 		srgb = vec3(fract(view_depth(SCREEN_UV, INV_PROJECTION_MATRIX)));
 	} else if (debug_mode == 3) {
@@ -211,6 +264,7 @@ void fragment() {
 		// the lit frame, untouched -- what the look is being applied TO
 	} else if (quantize_enabled) {
 		vec3 lab = pf_srgb_to_oklab(srgb);
+
 
 		if (hue_shift > 0.0 || chroma_boost != 1.0) {
 			lab = pf_hue_shift(lab, shadow_hue_rad, light_hue_rad, hue_shift, chroma_boost);
@@ -252,10 +306,11 @@ void fragment() {
 		bool on_ramp = false;
 		int idx = 0;
 		int start = 0;
+		int count = 0;
 		if (rid >= 0) {
 			vec2 span = texelFetch(ramp_tex, ivec2(rid, 0), 0).rg;
 			start = int(span.x * 255.0 + 0.5);
-			int count = int(span.y * 255.0 + 0.5);
+			count = int(span.y * 255.0 + 0.5);
 			float d_ramp;
 			float d_all;
 			int in_ramp = nearest_in_span(lab, start, count, d_ramp);
@@ -267,18 +322,21 @@ void fragment() {
 			idx = on_ramp ? in_ramp : anywhere;
 		}
 		if (on_ramp) {
-			// An outline is one real step DOWN the ramp. darken_L steps in
-			// Oklab and re-snaps, which on an already-dark object can land on
-			// the entry it started from and make the outline disappear -- the
-			// reason darken_L had to be raised to 0.34. With an index to move
-			// there is nothing to tune and nothing to land back on.
+			// An outline is one real step along the ramp -- down into shadow,
+			// or up for a lit rim. darken_L steps in Oklab and re-snaps, which
+			// on an already-dark object can land on the entry it started from
+			// and make the outline disappear -- the reason darken_L had to be
+			// raised to 0.34. With an index to move there is nothing to tune
+			// and nothing to land back on, in either direction.
 			if (edge) {
-				idx = max(start, idx - 1);
+				idx = rim_up ? min(start + count - 1, idx + 1) : max(start, idx - 1);
 			}
 			srgb = texelFetch(palette_tex, ivec2(idx, 0), 0).rgb;
 		} else {
 			if (edge) {
-				lab.x = max(0.0, lab.x - outline_darken);
+				lab.x = rim_up
+					? min(1.0, lab.x + outline_darken)
+					: max(0.0, lab.x - outline_darken);
 			}
 			// No trip back through sRGB: the match is an Oklab comparison and
 			// the answer is a palette entry, so converting lab->srgb->lab in

@@ -39,6 +39,14 @@ surface shader projects from world space, so a material is a NAME and a
 transform. The same name means a different colour under a different palette,
 which is how a scene gets re-art-directed without being re-exported.
 
+A material may also name a **ramp**: the run of palette entries it shades
+along. The post pass then snaps within that run rather than across the whole
+palette, so a shading band stays on one material's colours and an outline is
+one real step down the ramp instead of an Oklab nudge that can land back on the
+colour it started from. Palettes built by `tools/ramp.py` carry their ramp
+spans already; a median-cut palette has none and everything falls back to
+searching the whole thing.
+
 Supply your own look by putting it at `res://look/look.json` (and materials at
 `res://look/materials.json`, rigs in `res://look/rigs/`). Anything you do not
 supply falls back to the addon's copy in `defaults/`.
@@ -59,6 +67,7 @@ rediscover them when something inevitably has to be changed.
 | Forward+ in project settings | `hint_normal_roughness_texture` does not compile anywhere else. See `docs/web-export.md` — the addon now ships a Compatibility variant, but the picture is not yet the same picture. |
 | MSAA, screen-space AA and TAA all off | each averages neighbouring samples, which is the one thing a pixel must never do. |
 | include guards, never `#pragma once` | Godot's shader preprocessor knows exactly one pragma. On any other it abandons preprocessing for the whole shader and the error is `Tokenizer: Unknown character '#'`, pointing at the first directive of the INCLUDING file — a syntax error reported in a file that has nothing wrong with it. |
+| the ramp id rides the roughness channel | the post pass needs to know which material a pixel came from, and the only buffer it can read that from is normal-roughness. The surface shader is `specular_disabled`, so roughness is written and never read — but only once `Environment.reflected_light_source` is DISABLED. Left on, reflection blur is driven by roughness and writing an id into it moves the lit frame on 31% of pixels. |
 | `screen_is_linear` / `albedo_is_linear` | Forward+ hands the post pass linear values and wants linear back. Compatibility does not, and the two directions do not even have the same answer. Getting it wrong shifts every colour in the frame and leaves the palette check failing by a hair on every pixel, with nothing visibly wrong. |
 
 ## What is in here

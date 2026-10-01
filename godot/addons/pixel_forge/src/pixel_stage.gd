@@ -59,6 +59,9 @@ var viewport: SubViewport
 var world: Node3D
 var camera: PixelCamera
 var post: PixelPost
+## The key light, once build_lights has made one. The post pass reads its
+## direction to decide which side of an edge is lit.
+var key_light: DirectionalLight3D
 var display: TextureRect
 
 var _built := false
@@ -250,6 +253,11 @@ func build_lights(look_in: Look) -> void:
 	# chosen to be two colours.
 	key.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 	world.add_child(key)
+	# Kept so the post pass can tell a lit edge from a shadowed one. A
+	# DirectionalLight3D shines along its own -Z, so +Z is the direction from a
+	# surface TOWARD the light, which is the one a dot product against a normal
+	# wants.
+	key_light = key
 
 	var fill := DirectionalLight3D.new()
 	fill.light_color = Look.color_of(l["fill"]["color"])
@@ -263,6 +271,7 @@ func attach_post(look_in: Look) -> void:
 	post = PixelPost.new()
 	world.add_child(post)
 	post.setup(look_in, camera, viewport.size)
+	post.key_light = key_light
 
 func material(name: String) -> ShaderMaterial:
 	## The material library by name. A surface in this pipeline is a NAME and a

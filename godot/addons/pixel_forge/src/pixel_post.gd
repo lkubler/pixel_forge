@@ -42,6 +42,9 @@ var _mat: ShaderMaterial
 var _mask_viewport: SubViewport
 var _mask_camera: Camera3D
 var _camera: Camera3D
+## Set by PixelStage. Null is fine -- the light-aware outline simply does not
+## engage, and every edge is drawn dark as it always was.
+var key_light: DirectionalLight3D
 
 var _frame: Vector2i
 
@@ -163,6 +166,10 @@ func push_uniforms() -> void:
 	_mat.set_shader_parameter("albedo_is_linear", albedo_linear)
 	_mat.set_shader_parameter("normal_threshold", float(o.get("normal_threshold", 0.55)))
 	_mat.set_shader_parameter("outline_darken", float(o.get("darken_L", 0.18)))
+	# One darkness for every edge is the flattest possible choice. These two
+	# make an outline depend on the light and on whether it is adding anything.
+	_mat.set_shader_parameter("outline_lit_rim", bool(o.get("lit_rim", false)))
+	_mat.set_shader_parameter("outline_skip_contrast", float(o.get("skip_contrast", 0.0)))
 	_mat.set_shader_parameter("texel", Vector2(1.0 / vp.x, 1.0 / vp.y))
 
 	var st: Dictionary = _look.data.get("stylize", {})
@@ -195,6 +202,12 @@ func _process(_delta: float) -> void:
 		var want := mask_enabled and outlines_enabled
 		_mask_viewport.render_target_update_mode = (
 			SubViewport.UPDATE_ALWAYS if want else SubViewport.UPDATE_DISABLED)
+	if _mat and _camera and key_light:
+		# World to view. The normal buffer is in view space, so the light has
+		# to be too, and the camera moves every frame.
+		var to_light: Vector3 = key_light.global_transform.basis.z.normalized()
+		_mat.set_shader_parameter("key_dir_view",
+			_camera.global_transform.basis.inverse() * to_light)
 	if _mask_camera and _camera:
 		_mask_camera.global_transform = _camera.global_transform
 		_mask_camera.projection = _camera.projection

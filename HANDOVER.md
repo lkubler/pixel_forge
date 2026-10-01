@@ -11,13 +11,17 @@ re-decide.
 
 A real-time render pipeline that makes a 3D Godot game look like pixel art,
 **now packaged as an addon**. The hard rendering problems were already solved;
-this session made them installable and answered the web question.
+this session made them installable, answered the web question, and worked
+through the polish list.
 
 - the look — palette ramps, hue rotation, banding, dithering, atmosphere — in
   one file per game, read by the shader, the reference implementation and the
   checker
 - texel-locked triplanar surfaces, so a material is a NAME and nothing has UVs
-- outlines from depth and normals, enabled per asset through a mask viewport
+- shading that snaps within a material's own ramp rather than across the whole
+  palette
+- outlines from depth and normals, enabled per asset through a mask viewport,
+  dark into shadow and a bright rim into the light
 - a pixel-snapped orthographic camera with the sub-pixel remainder applied to
   the blit, so motion is crisp AND smooth
 - a stepped animation clock, 12fps, which is what makes motion read as drawn
@@ -27,7 +31,7 @@ this session made them installable and answered the web question.
 `./check.sh` fronts the whole toolbox; `./check.sh oracle` is the one that
 matters most, and `./check.sh newproject` is the one that says it is an addon.
 
-**It is roughly 75% of the way to something a game can be built on.** What is
+**It is roughly 80% of the way to something a game can be built on.** What is
 left is art direction and one genuine research problem (web).
 
 ---
@@ -54,9 +58,9 @@ cast shadow, and the ground opted out of outlining.
 `plugin.gd` checks the project settings the look depends on when the addon is
 enabled, and reports what is wrong and why without changing anything.
 
-The eight pieces of non-guessable wiring are tabulated in
-`godot/addons/pixel_forge/README.md`. Two of them are new this session and both
-cost real time:
+The nine pieces of non-guessable wiring are tabulated in
+`godot/addons/pixel_forge/README.md`. Three of them are new this session and
+every one cost real time:
 
 - **include guards, never `#pragma once`.** Godot's shader preprocessor knows
   exactly one pragma. On any other it abandons preprocessing for the whole
@@ -65,6 +69,10 @@ cost real time:
   with nothing wrong with it.
 - **`screen_is_linear` and `albedo_is_linear` are two different questions.**
   Forward+ answers yes to both. Compatibility does not, and not symmetrically.
+- **The roughness channel is only free once reflections are off.** It is where
+  the ramp id rides, and `specular_disabled` is not enough: reflection blur is
+  driven by roughness, so writing an id into it moved the lit frame on 31% of
+  pixels until `reflected_light_source` was disabled.
 
 ### 2. The web question is answered, and the answer is half yes
 
@@ -103,7 +111,7 @@ four rules as code — `pf_screen_read`, `pf_screen_write`, `pf_snap_to_palette`
 now, so there is one implementation of the snap instead of two that could
 drift. `pixel_water.gdshader` is referenced throughout as the worked example.
 
-### 4. Two of the four polish items
+### 4. All four polish items
 
 - **Dithering** is implemented in the shader and verified against the python
   reference: with `dither: bayer4` on both sides the oracle reports 99.50%.
@@ -113,6 +121,19 @@ drift. `pixel_water.gdshader` is referenced throughout as the worked example.
   file drives a procedural sky, and both directional lights are set to
   `SKY_MODE_LIGHT_ONLY` so they do not paint a sun disk into it. It is wired
   into the showcase looks — but see below, because it is not finished.
+- **Per-material ramp selection.** A material names the run of palette entries
+  it shades along, and the post pass snaps within that run. The id reaches the
+  post pass through the roughness channel of the normal buffer, so it costs no
+  extra pass — but only after disabling environment reflections, whose blur is
+  driven by roughness and which were silently perturbing the lit frame on 31%
+  of pixels. An outline is now one real step along the ramp, which is what
+  `darken_L = 0.34` was a workaround for.
+- **Light-aware outlines.** Dark where the form turns from the key light, a
+  bright rim where it catches it, and skipped where the lit frame already
+  separates the two surfaces by more than `outline.skip_contrast`.
+  `./check.sh debug edges` now shows drawn in white and skipped in grey,
+  because an outline deliberately thrown away and an outline the pass failed
+  to find are two completely different bugs and looked identical before.
 
 ---
 
@@ -135,16 +156,17 @@ horizon. The ridge in `blender/scenes.py` needs to keep rising to the grid edge
 Do this first because it is cheap, it is the most visible thing wrong with both
 showcase scenes, and it needs an eye rather than a measurement.
 
-### 2. The remaining two polish items
+### 2. Judge the two new numbers by eye, in motion
 
-- **Per-material ramp selection.** Snap within a ramp rather than freely across
-  the palette: pick the ramp from the surface, the step from the shading band.
-  Removes the last chatter and makes an outline a real step down a ramp instead
-  of an Oklab nudge that sometimes lands on the same colour. Needs a per-object
-  id in a buffer — the same mechanism as the outline mask.
-- **Light-aware outlines.** One darkness for every edge is the flattest
-  possible choice. Dark on the shadow side, a light rim on the lit side, none
-  where contrast is already high.
+`outline.skip_contrast` (0.40) and `quantize.ramp_tolerance` (0.005) were both
+swept, and both chosen by looking at one still of one scene. They are art
+decisions sitting in the look file for exactly that reason, and the sweeps that
+produced them are recorded in `VERIFY.md` so re-choosing is cheap.
+
+The specific thing neither sweep could answer: a rim that depends on the dot
+product of a normal and the key light will pop as an object turns, and nothing
+has been looked at with anything rotating. That is the first thing to check
+when there is a character to turn.
 
 ### 3. Web, if playable demos still matter
 
@@ -227,6 +249,8 @@ build rather than a degradation to apologise for.
 ./check.sh normals           # the web spike, re-measured
 ./check.sh compat            # ...and how far the web still is
 ./check.sh horizon grove     # the sky decision, as one picture
+./check.sh debug ramps       # which ramp each pixel snapped within
+./check.sh debug edges       # outlines drawn (white) vs skipped (grey)
 ```
 
 `VERIFY.md` lists everything that has actually been run, and — more usefully —

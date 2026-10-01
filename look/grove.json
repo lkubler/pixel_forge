@@ -62,7 +62,11 @@
     "depth_threshold": 0.004,
     "normal_threshold": 0.55,
     "darken_L": 0.26,
-    "_note": "Edges come from the depth and normal passes, found at the FINAL resolution -- an outline found before downsampling is an outline that gets averaged away. darken_L steps down in Oklab lightness and then re-snaps, so an outline is always a colour already in the palette."
+    "_note": "Edges come from the depth and normal passes, found at the FINAL resolution -- an outline found before downsampling is an outline that gets averaged away. darken_L steps down in Oklab lightness and then re-snaps, so an outline is always a colour already in the palette.",
+    "lit_rim": true,
+    "skip_contrast": 0.4,
+    "_lit_rim_note": "A light rim on the side of an edge that faces the key light, instead of the same dark line all the way round. Dark where the form turns away, bright where it catches the light -- which is what a drawn outline does and what does more for volume than another shading band would.",
+    "_skip_contrast_note": "Skip the outline where the LIT frame already has this much lightness difference across the edge, in Oklab L. An outline between a bright sky and a dark tree draws a line that was already there, and at this resolution that reads as a thickened silhouette rather than as definition. 0 never skips. Measured on grove, out of 3625 edges found: 0.20 throws away 57% and the trees read flat, 0.30 throws away 41%, 0.40 throws away 10% and removes essentially only the ones against the sky. `./check.sh debug edges` shows drawn in white and skipped in grey."
   },
   "animation": {
     "fps": 12,

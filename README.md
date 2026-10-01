@@ -60,6 +60,19 @@ Built after `greenhouse_idle`, where hand-drawn art was the bottleneck.
   pixel density and the frame together, so the camera frames the same world
   and only the number of pixels describing it changes. `./check.sh scales`
   renders 0.5x, 1x and 2x side by side at matched display size.
+- **Shading that stays on one material's ramp.** A material names the run of
+  palette entries it shades along, and the post pass snaps within that run
+  rather than across the whole palette — so a shading band cannot wander onto
+  a neighbouring material's colours, and an outline is one real step down the
+  ramp. The id reaches the post pass through the roughness channel of the
+  normal buffer, so it costs no extra pass. `./check.sh debug ramps` shows
+  which ramp each pixel was snapped within.
+- **Outlines that know about the light.** Dark where the form turns away from
+  the key light, a bright rim where it catches it, and skipped entirely where
+  the picture already separates the two surfaces by more than
+  `outline.skip_contrast`. One darkness for every edge is the flattest
+  possible choice; `./check.sh debug edges` shows drawn in white and
+  deliberately skipped in grey.
 - **A look that outlives the game.** `look/default.json` is not a project
   asset. Two games sharing it look related with no asset in common.
 

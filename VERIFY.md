@@ -41,6 +41,10 @@ Everything below was executed on this machine — Godot 4.7.2, Metal, Forward+.
 | normals rebuilt from depth | `./check.sh normals` -- see the table below, and `docs/web-export.md` |
 | the pipeline under Compatibility | it compiles and runs, which it could not before the post shader was split. The frame is wrong; `./check.sh compat` measures how wrong |
 | cost after the refactor | 320x180: whole look +0.99 ms, outline pass +0.87 ms, mask viewport +0.82 ms. No regression from sharing the snap between post and water |
+| per-material ramp snap | grove: 59% of pixels changed, still 1/1 on the palette. `./check.sh debug ramps` shows the wheat field on ramp 2, trees on 3, trunks on 4, rocks on 6, exactly as the materials name them |
+| the roughness channel is free | with `reflected_light_source` DISABLED, the lit frame is byte-identical whether the surface shader writes ROUGHNESS = 1.0 or a ramp id: 57600/57600 pixels. Before disabling it, 31% differed |
+| light-aware outlines | grove, 3625 edges found: at skip_contrast 0.40, 3258 drawn and 367 skipped. Lit edges take a rim UP the ramp, shadowed ones a step DOWN; 99.05% of the frame is unchanged because outlines are 1.4% of it |
+| cost of both | 320x180, clean reading: whole look +0.74 ms, outline pass +0.37 ms, mask viewport +0.78 ms. The ramp search and the four contrast taps are below the noise |
 
 `./check.sh selftest` needs no GPU, no Godot and no network. `./check.sh
 oracle` needs Godot and is the one that matters most.
@@ -102,6 +106,32 @@ out to be the wrong metric: every one of those four is 51/255 or worse in mean
 channel difference against the Forward+ *picture*, and the lit frame alone --
 `--debug 5`, before any look math -- already differs by 33/255. The remaining
 work is lighting parity, not colour conversion.
+
+## Two things the ramp work turned up
+
+**Environment reflections were on, and nobody had asked for them.** Smuggling a
+ramp id through the roughness channel moved the lit frame on 31% of pixels by up
+to 11/255 -- invisible to look at, and enough to flip band decisions and show up
+as oracle drift from 99.59% to 99.09%. The cause is reflection blur, which is
+driven by roughness. Disabling `reflected_light_source` makes the channel
+genuinely free, makes two materials with the same albedo shade identically
+whichever ramps they name, and takes the oracle to 99.66% -- better than before
+the ramps went in, because the reflections were themselves a term the python
+reference never modelled.
+
+**The atmosphere stopped working the moment the ramp constraint went in, and
+said nothing.** Haze pulls a distant surface toward the sky colour; a wheat ramp
+contains no sky colours; so the constrained search dragged every hazed pixel
+back onto gold and the distance fade simply vanished. The fix is a comparison
+rather than a depth threshold: if the best entry inside the ramp is markedly
+worse than the best entry anywhere, the pixel has stopped being the colour of
+its material and the ramp is let go. Swept on grove:
+
+| ramp_tolerance | result |
+|---|---|
+| 0.02 | everything stays on-ramp, haze gone entirely |
+| 0.005 | ramps clean, horizon hazy -- what ships |
+| 0.002 | so much is let go the wheat is muddy again |
 
 ## A pre-existing break, found by running the thing
 
@@ -212,6 +242,13 @@ ground is geometry, not taste.
 
 ## Not verified
 
+- **Whether skip_contrast 0.40 and ramp_tolerance 0.005 are the right
+  numbers.** Both were swept and both were chosen by eye on one scene, in a
+  still. They are defensible defaults and they are art decisions sitting in the
+  look file for exactly that reason.
+- **The light rim in motion.** A rim that depends on the dot product of a
+  normal and the key light will pop as an object turns. It has not been looked
+  at with anything rotating.
 - **Whether 12fps is the right number.** It is a defensible default and it has
   not been judged against 8, 10 or 15 by eye, in motion, by somebody with an
   opinion. The measurement proves the mechanism works, not that the value is

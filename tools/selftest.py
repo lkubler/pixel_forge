@@ -38,7 +38,11 @@ def render(look, rig, outdir):
     ss = look["render"]["supersample"]
     ppu = look["authoring"]["pixels_per_unit"]
     W, H = w * ss, h * ss
-    near, far = rig["depth_near"], rig["depth_far"]
+    # 0.05 is PixelCamera's near plane. No rig file carries a depth_near and
+    # none should have to -- the near plane is a property of the camera, not of
+    # the shot. Reading it as a required key broke this check the moment the
+    # rigs stopped listing it, which read as a missing rig rather than as this.
+    near, far = rig.get("depth_near", 0.05), rig["depth_far"]
 
     key, fill = look["light"]["key"], look["light"]["fill"]
     kd, fd = light_dir(key), light_dir(fill)

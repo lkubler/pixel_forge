@@ -8,16 +8,21 @@ Answers four questions a look either survives or does not:
   scale     was this authored at 1x, or exported at 2x and now unfixable
   grid      do the dimensions sit on the tile
 
+--pairing takes no files and judges the look file against ITSELF instead: the
+colours it aims the frame at have to be colours the palette actually contains.
+
 It does not care where the file came from. A Blender bake, an Aseprite export
 and a drawing somebody mailed you are all judged the same, which is the point:
 the look is the contract, not the tool that met it.
 
   python3 tools/check_look.py out/selftest.png
   python3 tools/check_look.py --look look/default.json ../mygame/sprites
+  python3 tools/check_look.py --look look/grove.json --pairing
 """
 
 import argparse
 import glob
+import json
 import os
 import sys
 
@@ -115,16 +120,93 @@ def check(path, look, matcher, tile, verbose):
     return not fails
 
 
+def check_pairing(look, look_path):
+    """Is the look internally consistent -- does it aim at colours it has?
+
+    This exists because of a bug that was invisible in every frame it ruined.
+    grove's palette has a dedicated four-entry sky ramp; its atmosphere colour
+    and its sky gradient were cool blues that appear nowhere in it. Haze
+    therefore faded the distance toward a colour the palette did not contain,
+    the snap sent every one of those pixels to the nearest thing it DID
+    contain -- the stone ramp and the water ramp -- and the sky rendered in
+    rock and lake colours while the sky ramp went completely unused.
+
+    Nothing caught it. The frames passed the palette check, because landing on
+    the wrong palette entry is still landing on a palette entry. The look file
+    had said the rule out loud for weeks, in a note nobody could execute.
+    """
+    pal = {c.lower() for c in ["#%02x%02x%02x" % c for c in look["_palette"]]}
+    ramps = {r["name"]: r for r in look.get("_ramps", [])}
+    cols = ["#%02x%02x%02x" % c for c in look["_palette"]]
+    problems = []
+
+    sky_name = look["quantize"].get("sky_ramp", "")
+    if not sky_name:
+        print("  no quantize.sky_ramp -- the background snaps across the whole palette")
+    elif sky_name not in ramps:
+        problems.append("quantize.sky_ramp names '%s', which the palette does not have"
+                        % sky_name)
+    else:
+        r = ramps[sky_name]
+        entries = [cols[i].lower() for i in range(r["start"], r["start"] + r["count"])]
+        aimed = [("atmosphere.color", look.get("atmosphere", {}).get("color"))]
+        grad = look.get("light", {}).get("sky_gradient", {})
+        aimed.append(("light.sky_gradient.top", grad.get("top")))
+        aimed.append(("light.sky_gradient.horizon", grad.get("horizon")))
+        for name, hexv in aimed:
+            if hexv is None:
+                continue
+            if hexv.lower() not in entries:
+                problems.append("%s is %s, which is not in the '%s' ramp %s"
+                                % (name, hexv, sky_name, entries))
+
+    # Every material has to name a ramp the palette has, or it silently falls
+    # back to searching everything -- which looks like the ramps doing nothing.
+    mats_path = os.path.join(os.path.dirname(os.path.abspath(look_path)),
+                             look.get("materials", "materials.json"))
+    if os.path.exists(mats_path) and ramps:
+        with open(mats_path) as f:
+            mats = json.load(f)["materials"]
+        for name, d in sorted(mats.items()):
+            ramp = d.get("ramp")
+            if ramp is not None and ramp not in ramps:
+                problems.append("material '%s' names ramp '%s', which the palette lacks"
+                                % (name, ramp))
+            elif ramp is None and d.get("shader", "surface") == "surface":
+                # Only surface materials can carry a ramp. The ramp id travels
+                # out through the roughness channel of the normal buffer, which
+                # a transparent surface never writes -- water quantizes itself
+                # inside its own shader instead, across the whole palette. That
+                # is a real gap rather than a rule, and it is listed under what
+                # is not verified rather than excused here.
+                problems.append("material '%s' names no ramp, so it snaps across the "
+                                "whole palette" % name)
+
+    if problems:
+        print("FAIL  %s" % look_path)
+        for p in problems:
+            print("        %s" % p)
+        return 1
+    print("ok    %s -- aims only at colours it has" % look_path)
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("paths", nargs="+")
+    ap.add_argument("paths", nargs="*")
+    ap.add_argument("--pairing", action="store_true",
+                    help="judge the look file against itself; takes no files")
     ap.add_argument("--look", default="look/default.json")
     ap.add_argument("-q", "--quiet", action="store_true", help="one line per file, no detail")
     ap.add_argument("--limit", type=int, default=0, help="stop after N files")
     args = ap.parse_args()
 
     look = quantize.load_look(args.look)
+    if args.pairing:
+        return check_pairing(look, args.look)
+    if not args.paths:
+        ap.error("give at least one file, or --pairing")
     matcher = Matcher(look["_palette"])
     tile = look["authoring"]["tile_px"]
 

@@ -45,6 +45,21 @@ uniform int ramp_count = 0;
 // says what a depth threshold could not: this pixel has genuinely stopped
 // being the colour of its material, so stop insisting that it is.
 uniform float ramp_tolerance = 0.02;
+// The ramp the sky and the haze belong to, or -1 for none.
+//
+// The background is not geometry, so it writes no ramp id, and before this it
+// fell through to a search of the whole palette and landed on whatever was
+// nearest in Oklab. On grove that was the water ramp and the stone ramp: the
+// sky rendered in lake and rock colours while the palette's own four-entry sky
+// ramp went entirely unused.
+//
+// It is also added to the search for every ramped surface, which is what makes
+// the atmosphere work. Haze moves a distant surface toward the sky colour, and
+// the sky ramp is where that colour actually lives -- so a hazed pixel can
+// reach it without any threshold, any depth test or any contour. On a near
+// surface the sky entries are far away in Oklab and never win, so it costs
+// those pixels nothing but the search.
+uniform int sky_ramp = -1;
 
 uniform int palette_size = 32;
 uniform int posterize_levels = 8;
@@ -129,6 +144,12 @@ int read_ramp(vec2 uv) {
 	// as it did before ramps existed. See docs/web-export.md.
 	return -1;
 #endif
+}
+
+ivec2 ramp_span(int id) {
+	// (start, count) for a ramp id, straight out of the lookup texture.
+	vec2 span = texelFetch(ramp_tex, ivec2(id, 0), 0).rg;
+	return ivec2(int(span.x * 255.0 + 0.5), int(span.y * 255.0 + 0.5));
 }
 
 int nearest_in_span(vec3 lab, int start, int count, out float best) {
@@ -307,17 +328,45 @@ void fragment() {
 		int idx = 0;
 		int start = 0;
 		int count = 0;
+
+		// The background is sky, and the sky has a ramp of its own. Nothing
+		// was drawn here, so there is no ramp id to read -- the depth buffer
+		// is the only thing that knows.
+		bool background = sky_ramp >= 0
+			&& view_depth(SCREEN_UV, INV_PROJECTION_MATRIX) >= depth_range * 0.99;
+		if (background) {
+			rid = sky_ramp;
+		}
+
 		if (rid >= 0) {
-			vec2 span = texelFetch(ramp_tex, ivec2(rid, 0), 0).rg;
-			start = int(span.x * 255.0 + 0.5);
-			count = int(span.y * 255.0 + 0.5);
+			ivec2 span = ramp_span(rid);
+			start = span.x;
+			count = span.y;
 			float d_ramp;
-			float d_all;
 			int in_ramp = nearest_in_span(lab, start, count, d_ramp);
+
+			// The sky ramp is always in the running for a ramped surface, so
+			// haze has somewhere legal to land. No threshold and no contour:
+			// as the atmosphere pulls a pixel toward the sky colour, the sky
+			// entries simply start winning the same nearest-in-Oklab contest
+			// everything else is decided by.
+			if (sky_ramp >= 0 && sky_ramp != rid) {
+				ivec2 sky = ramp_span(sky_ramp);
+				float d_sky;
+				int in_sky = nearest_in_span(lab, sky.x, sky.y, d_sky);
+				if (d_sky < d_ramp) {
+					start = sky.x;
+					count = sky.y;
+					d_ramp = d_sky;
+					in_ramp = in_sky;
+				}
+			}
+
+			float d_all;
 			int anywhere = nearest_in_span(lab, 0, palette_size, d_all);
-			// Stay on the ramp unless the ramp is markedly worse. Near
-			// surfaces are always closest to their own ramp and this costs
-			// them nothing; a hazed distant surface is not, and is let go.
+			// Stay on a ramp unless every ramp in the running is markedly
+			// worse than the palette at large -- the escape hatch for a
+			// surface whose colour has genuinely left the art direction.
 			on_ramp = (d_ramp - d_all) <= ramp_tolerance;
 			idx = on_ramp ? in_ramp : anywhere;
 		}

@@ -107,6 +107,47 @@ channel difference against the Forward+ *picture*, and the lit frame alone --
 `--debug 5`, before any look math -- already differs by 33/255. The remaining
 work is lighting parity, not colour conversion.
 
+## The sky was rendering in lake and rock colours
+
+Found by the owner panning the camera up and noticing there was nothing above
+the horizon worth looking at, and separately that distance was not reading as
+distance.
+
+**The background carries no ramp id, because it is not geometry.** It fell
+through to a search of the whole palette and landed on whatever was nearest in
+Oklab. On grove that was 22,506 pixels of the WATER ramp and 21,799 of the
+STONE ramp, while the palette's own four-entry sky ramp went entirely unused.
+
+**And the haze was aimed at a colour the palette does not contain.** grove's
+sky ramp is warm -- `#655065 #b27072 #e2a686 #fee2cc`, a golden-hour sky --
+while `atmosphere.color` was a cool blue `#8aa6c8` and the sky gradient's
+zenith was `#4a6085`. Distant surfaces therefore faded toward a blue that
+exists nowhere in the palette and snapped to the nearest thing that does: the
+stone ramp. Distance read as grey patches rather than as air.
+
+Every frame passed the palette check throughout, because landing on the WRONG
+palette entry is still landing on a palette entry. The look file had stated the
+rule for weeks, in `stylize._pairing`, as a note nobody could execute.
+
+Fixed three ways:
+
+| | |
+|---|---|
+| the background snaps within the sky ramp | detected from the depth buffer, since nothing else knows a pixel is sky |
+| the sky ramp joins the search for every ramped surface | so haze has somewhere legal to land, with no threshold and no contour -- as a pixel fades, the sky entries simply start winning the same nearest-in-Oklab contest everything else is decided by |
+| `./check.sh pairing` | judges a look against itself: `atmosphere.color` and `light.sky_gradient` must be entries of the ramp `quantize.sky_ramp` names, and every surface material must name a ramp the palette has |
+
+The check was counter-tested by putting the old `#8aa6c8` back, and it fails
+with the reason.
+
+The fade was also simply detuned. Swept on grove against the no-atmosphere
+frame: `0.34/0.34/0.86` changes 10% of pixels and reads as no depth cue at all,
+`0.5/0.18/0.75` changes 44% and reads as distance, `0.8/0.10/0.70` changes 78%
+and the far half is haze, `1.0/0.05/0.60` changes 89% and the scene is gone.
+grove now uses the default look's own numbers. **mare was left alone** -- its
+atmosphere note says there is no air on a moon and distance should not fade,
+which is an art decision with a reason attached.
+
 ## Two things the ramp work turned up
 
 **Environment reflections were on, and nobody had asked for them.** Smuggling a
@@ -246,6 +287,10 @@ ground is geometry, not taste.
   numbers.** Both were swept and both were chosen by eye on one scene, in a
   still. They are defensible defaults and they are art decisions sitting in the
   look file for exactly that reason.
+- **Water does not snap within a ramp.** The ramp id travels out through the
+  roughness channel of the normal buffer, which a transparent surface never
+  writes, so water quantizes itself across the whole palette. `./check.sh
+  pairing` reports it rather than excusing it.
 - **The light rim in motion.** A rim that depends on the dot product of a
   normal and the key light will pop as an object turns. It has not been looked
   at with anything rotating.

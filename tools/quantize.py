@@ -69,14 +69,23 @@ def load_look(path):
     # Preferring the inlined colours is also the stricter reading: they are
     # what the shader is actually using.
     colors = look["quantize"].get("palette_colors")
+    ramps = look["quantize"].get("palette_ramps")
     if colors is None:
         pal_ref = look["quantize"]["palette"]
         pal_path = pal_ref if os.path.isabs(pal_ref) else os.path.join(
             os.path.dirname(os.path.abspath(path)), pal_ref)
         with open(pal_path) as f:
-            colors = json.load(f)["colors"]
+            pal = json.load(f)
+        colors = pal["colors"]
+        # The ramps come from the same two places the colours do: inlined by
+        # sync_look for the runtime copy, or still in the palette file for the
+        # source one. Resolving only the colours here is what made the pairing
+        # check report that a palette had no ramps when it plainly did.
+        if ramps is None:
+            ramps = pal.get("ramps")
     look["_palette"] = [tuple(int(h.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))
                         for h in colors]
+    look["_ramps"] = ramps or []
     return look
 
 

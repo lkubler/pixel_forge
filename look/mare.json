@@ -39,7 +39,9 @@
     "_range_note": "posterize_range is where the bands are SPENT, and getting it wrong is the difference between cel shading and a flat colour. Measured on the demo: 80% of the frame sits between L 0.42 and 0.53 -- so bands cut across the whole 0..1 range put seven of eight of them where there is no image, and the scene collapsed onto one or two colours. It looked like a palette problem and was an arithmetic one. Measure a frame before choosing these two numbers; tools/levels.py prints them.",
     "_alpha_note": "Binary alpha, always. A soft edge is an off-palette colour that no palette check can catch, because it hides in the coverage rather than the colour.",
     "ramp_tolerance": 0.005,
-    "_ramp_tolerance_note": "How far outside its own ramp a pixel may be dragged before the ramp is abandoned and the whole palette is searched again, in SQUARED Oklab distance. This is what keeps the atmosphere working: haze pulls a distant surface toward the sky colour and a wheat ramp contains no sky colours, so without this the distance fade quietly disappeared and the far field came out as flat as the near one. Measured on grove: 0.02 keeps everything on its ramp and loses the haze entirely, 0.002 lets so much go that the wheat is muddy again, 0.005 keeps the ramps clean and the horizon hazy."
+    "_ramp_tolerance_note": "How far outside its own ramp a pixel may be dragged before the ramp is abandoned and the whole palette is searched again, in SQUARED Oklab distance. This is what keeps the atmosphere working: haze pulls a distant surface toward the sky colour and a wheat ramp contains no sky colours, so without this the distance fade quietly disappeared and the far field came out as flat as the near one. Measured on grove: 0.02 keeps everything on its ramp and loses the haze entirely, 0.002 lets so much go that the wheat is muddy again, 0.005 keeps the ramps clean and the horizon hazy.",
+    "sky_ramp": "space",
+    "_sky_ramp_note": "The ramp the BACKGROUND and anything the atmosphere has faded belong to. Without it the sky is not geometry, carries no ramp id, falls through to a search of the whole palette, and lands on whatever happens to be nearest in Oklab -- which on grove was the water ramp and the stone ramp, so the sky rendered in lake and rock colours while the palette's own 4-entry sky ramp went completely unused."
   },
   "stylize": {
     "hue_shift": 0.6,
@@ -51,11 +53,12 @@
   },
   "atmosphere": {
     "enabled": true,
-    "color": "#2a1d3d",
+    "color": "#111931",
     "start": 0.45,
     "end": 0.95,
     "strength": 0.22,
-    "_note": "Almost off. There is no air on a moon, so distance should NOT fade -- the little that remains is there to keep the far rim from reading as a cut-out, not to suggest atmosphere."
+    "_note": "Almost off. There is no air on a moon, so distance should NOT fade -- the little that remains is there to keep the far rim from reading as a cut-out, not to suggest atmosphere.",
+    "_pairing": "atmosphere.color and light.sky_gradient must both be entries of the ramp named by quantize.sky_ramp. Haze that aims at a colour the palette does not contain lands on the nearest thing that is in it -- on grove that was the stone ramp, so distance read as grey patches instead of as air. `./check.sh look --pairing` checks this."
   },
   "outline": {
     "enabled": true,
@@ -100,8 +103,8 @@
     "_contrast_note": "Ambient energy is the setting that decides whether the look has anything to work with. At 1.0 it lifts every shadow into the same narrow band of lightness, the posterize step then has nothing to separate, and the ramps collapse onto two entries -- which looks like a palette problem and is a LIGHTING problem. The quantizer cannot create contrast the render never had.",
     "_note": "Ambient at 0.16 against the default 0.30. Vacuum has nothing to bounce light back into a shadow, so the shadows go almost to black -- and a strong cyan rim is then the only thing separating an object from the dark behind it.",
     "sky_gradient": {
-      "top": "#2b3a5c",
-      "horizon": "#0d0a16",
+      "top": "#010003",
+      "horizon": "#213038",
       "_note": "A gradient instead of a flat background. horizon matches the old flat `sky` colour, so this only adds what was above it. The post pass quantizes the result like any other opaque pixel, so the gradient arrives as banded sky rather than as a smooth ramp."
     }
   },

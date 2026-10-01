@@ -28,6 +28,8 @@
 #                                    #   `./check.sh view grove` then dials it
 #                                    #   in live with [ ] and - =
 #   ./check.sh look /tmp/a.png       # does a frame obey the look
+#   ./check.sh pairing               # does every look aim at colours its own
+#                                    #   palette actually contains
 #   ./check.sh selftest              # the reference chain, no GPU needed
 #   ./check.sh palette ../greenhouse_idle/sprites    # what colours is art made of
 #   ./check.sh reduce 32 <paths>     # ...cut them down to a palette
@@ -330,6 +332,27 @@ oracle)
 	;;
 look)
 	exec python3 tools/check_look.py --look "$LOOK" "$@"
+	;;
+pairing)
+	# Is each look internally consistent -- does it aim the frame at colours
+	# its own palette contains?
+	#
+	# This catches a class of bug that every other check is blind to, because
+	# landing on the WRONG palette entry is still landing on a palette entry.
+	# grove aimed its haze and its sky gradient at cool blues that appear
+	# nowhere in its warm sky ramp, so the sky rendered in stone and water
+	# colours and the distance fade read as grey patches; every frame passed
+	# the palette check throughout.
+	#
+	# look/ also holds material libraries and scenes.json, which are not looks.
+	# Picking the real ones by whether they HAVE a quantize block beats
+	# matching on filename, which would quietly stop covering a look the day
+	# somebody names one sensibly.
+	ok=0
+	for f in $(grep -l '"quantize"' look/*.json); do
+		python3 tools/check_look.py --look "$f" --pairing || ok=1
+	done
+	exit "$ok"
 	;;
 selftest)
 	exec python3 tools/selftest.py "$@"

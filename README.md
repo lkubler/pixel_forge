@@ -189,6 +189,7 @@ changes.
 ./check.sh debug edges             # what the outline pass is finding
 ./check.sh debug mask              # which objects are allowed one
 ./check.sh oracle                  # does the GLSL still agree with the python
+./check.sh pairing                 # does each look aim at colours it HAS
 ./check.sh newproject              # the addon in an EMPTY project, nothing else
 ./check.sh normals                 # can normals come from depth instead
 ./check.sh compat                  # how far a web build is from the desktop one

@@ -148,6 +148,10 @@ func push_uniforms() -> void:
 	_mat.set_shader_parameter("palette_size", _look.palette_size)
 	_mat.set_shader_parameter("ramp_count", _look.ramp_count if ramps_enabled else 0)
 	_mat.set_shader_parameter("ramp_tolerance", float(q.get("ramp_tolerance", 0.02)))
+	# The ramp the sky and the haze belong to. -1 when the look does not name
+	# one, which puts the background back on a search of the whole palette.
+	_mat.set_shader_parameter("sky_ramp",
+		_look.ramp_id(String(q.get("sky_ramp", ""))) if ramps_enabled else -1)
 	_mat.set_shader_parameter("posterize_levels", int(q.get("posterize_levels", 8)))
 	var pr: Array = q.get("posterize_range", [0.0, 1.0])
 	_mat.set_shader_parameter("posterize_range", Vector2(float(pr[0]), float(pr[1])))

@@ -37,6 +37,10 @@
     "_posterize_note": "Flat shading bands, cut before the palette match. 0 turns it off and gives free nearest-match, which on any smooth surface comes out as speckle.",
     "_range_note": "posterize_range is where the bands are SPENT, and getting it wrong is the difference between cel shading and a flat colour. Measured on the demo: 80% of the frame sits between L 0.42 and 0.53 -- so bands cut across the whole 0..1 range put seven of eight of them where there is no image, and the scene collapsed onto one or two colours. It looked like a palette problem and was an arithmetic one. Measure a frame before choosing these two numbers; tools/levels.py prints them.",
     "_alpha_note": "Binary alpha, always. A soft edge is an off-palette colour that no palette check can catch, because it hides in the coverage rather than the colour.",
+    "ramp_tolerance": 0.005,
+    "_ramp_tolerance_note": "How far outside its own ramp a pixel may be dragged before the ramp is abandoned and the whole palette is searched again, in SQUARED Oklab distance. This is what keeps the atmosphere working: haze pulls a distant surface toward the sky colour and a wheat ramp contains no sky colours, so without this the distance fade quietly disappeared and the far field came out as flat as the near one. Measured on grove: 0.02 keeps everything on its ramp and loses the haze entirely, 0.002 lets so much go that the wheat is muddy again, 0.005 keeps the ramps clean and the horizon hazy.",
+    "sky_ramp": "sky",
+    "_sky_ramp_note": "The ramp the BACKGROUND and anything the atmosphere has faded belong to. Without it the sky is not geometry, carries no ramp id, falls through to a search of the whole palette, and lands on whatever happens to be nearest in Oklab -- which on grove was the water ramp and the stone ramp, so the sky rendered in lake and rock colours while the palette's own 4-entry sky ramp went completely unused.",
     "palette_colors": [
       "#262d3f",
       "#4a6085",
@@ -70,6 +74,48 @@
       "#f9e2b0",
       "#000003",
       "#0f0406"
+    ],
+    "palette_ramps": [
+      {
+        "name": "sky",
+        "start": 0,
+        "count": 4
+      },
+      {
+        "name": "foliage",
+        "start": 4,
+        "count": 5
+      },
+      {
+        "name": "earth",
+        "start": 9,
+        "count": 5
+      },
+      {
+        "name": "wood",
+        "start": 14,
+        "count": 4
+      },
+      {
+        "name": "clay",
+        "start": 18,
+        "count": 4
+      },
+      {
+        "name": "neutral",
+        "start": 22,
+        "count": 5
+      },
+      {
+        "name": "accent",
+        "start": 27,
+        "count": 3
+      },
+      {
+        "name": "ink",
+        "start": 30,
+        "count": 2
+      }
     ]
   },
   "stylize": {
@@ -93,7 +139,11 @@
     "depth_threshold": 0.004,
     "normal_threshold": 0.55,
     "darken_L": 0.34,
-    "_note": "Edges come from the depth and normal passes, found at the FINAL resolution -- an outline found before downsampling is an outline that gets averaged away. darken_L steps down in Oklab lightness and then re-snaps, so an outline is always a colour already in the palette."
+    "_note": "Edges come from the depth and normal passes, found at the FINAL resolution -- an outline found before downsampling is an outline that gets averaged away. darken_L steps down in Oklab lightness and then re-snaps, so an outline is always a colour already in the palette.",
+    "lit_rim": true,
+    "skip_contrast": 0.4,
+    "_lit_rim_note": "A light rim on the side of an edge that faces the key light, instead of the same dark line all the way round. Dark where the form turns away, bright where it catches the light -- which is what a drawn outline does and what does more for volume than another shading band would.",
+    "_skip_contrast_note": "Skip the outline where the LIT frame already has this much lightness difference across the edge, in Oklab L. An outline between a bright sky and a dark tree draws a line that was already there, and at this resolution that reads as a thickened silhouette rather than as definition. 0 never skips. Measured on grove, out of 3625 edges found: 0.20 throws away 57% and the trees read flat, 0.30 throws away 41%, 0.40 throws away 10% and removes essentially only the ones against the sky. `./check.sh debug edges` shows drawn in white and skipped in grey."
   },
   "animation": {
     "fps": 12,
@@ -125,7 +175,12 @@
       "color": "#bcd9ce"
     },
     "_contrast_note": "Ambient energy is the setting that decides whether the look has anything to work with. At 1.0 it lifts every shadow into the same narrow band of lightness, the posterize step then has nothing to separate, and the ramps collapse onto two entries -- which looks like a palette problem and is a LIGHTING problem. The quantizer cannot create contrast the render never had.",
-    "_note": "The light rig is part of the brand, not part of the scene. Two games lit by this rig look related even when nothing else about them matches -- which is the whole point of keeping it in the look file rather than in a .blend."
+    "_note": "The light rig is part of the brand, not part of the scene. Two games lit by this rig look related even when nothing else about them matches -- which is the whole point of keeping it in the look file rather than in a .blend.",
+    "sky_gradient": {
+      "top": "#4a6085",
+      "horizon": "#262d3f",
+      "_note": "A gradient instead of a flat background. horizon matches the old flat `sky` colour, so this only adds what was above it. The post pass quantizes the result like any other opaque pixel, so the gradient arrives as banded sky rather than as a smooth ramp."
+    }
   },
-  "_generated": "The look the addon falls back to when a project has not supplied its own. Generated from look/default.json by tools/sync_look.py -- edit that, not this."
+  "_generated": "The look the addon falls back to when a project has not supplied its own. Generated from look/default.json by tools/sync_defaults.py -- edit that, not this."
 }

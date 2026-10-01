@@ -30,6 +30,7 @@
 #   ./check.sh look /tmp/a.png       # does a frame obey the look
 #   ./check.sh pairing               # does every look aim at colours its own
 #                                    #   palette actually contains
+#   ./check.sh defaults              # regenerate the addon's shipped look
 #   ./check.sh selftest              # the reference chain, no GPU needed
 #   ./check.sh palette ../greenhouse_idle/sprites    # what colours is art made of
 #   ./check.sh reduce 32 <paths>     # ...cut them down to a palette
@@ -267,6 +268,13 @@ newproject)
 	# frame that comes out obeys the addon's own default look, then starting
 	# the next game costs installing one folder.
 	need_godot
+	# The addon's shipped defaults are generated, and a generated file that
+	# nobody regenerates goes stale silently. Every look feature added after
+	# they were first written -- ramps, the sky ramp, light-aware outlines --
+	# was missing from them for exactly that reason, and this test passed the
+	# whole time, because a frame rendered with half the look switched off is
+	# still palette-exact. It just is not the look.
+	python3 tools/sync_defaults.py --check || exit 1
 	dest="${1:-/tmp/pf_newproject}"
 	rm -rf "$dest"
 	mkdir -p "$dest"
@@ -335,6 +343,12 @@ oracle)
 	;;
 look)
 	exec python3 tools/check_look.py --look "$LOOK" "$@"
+	;;
+defaults)
+	# Regenerate the look, palette, materials and rigs the addon ships so that
+	# it works in a project containing nothing else. Run after changing
+	# look/default.json; `./check.sh newproject` fails if you forget.
+	exec python3 tools/sync_defaults.py "$@"
 	;;
 pairing)
 	# Is each look internally consistent -- does it aim the frame at colours

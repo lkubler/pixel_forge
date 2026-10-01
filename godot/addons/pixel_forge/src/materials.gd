@@ -84,6 +84,26 @@ func get_material(name: String) -> ShaderMaterial:
 		push_warning("material '%s' names ramp '%s', which the palette does not have"
 			% [name, ramp])
 	m.set_shader_parameter("ramp_id", rid)
+
+	# An authored texture, for art whose colour lives in an atlas rather than
+	# in a material name.
+	#
+	# A textured material defaults to NO ramp, because an atlas spans the whole
+	# palette by design and constraining it to one run would undo exactly the
+	# per-face colour it was brought in for. But it may still name one, and a
+	# piece that maps to a single flat region of an atlas wants to: without a
+	# ramp its surface pattern is free to snap anywhere, and a red ground
+	# speckled with the palette's brightest yellow is what that looks like.
+	var tex_path := String(d.get("texture", ""))
+	if tex_path != "":
+		var tex: Texture2D = load(tex_path)
+		if tex == null:
+			push_warning("material '%s': no texture at %s" % [name, tex_path])
+		else:
+			m.set_shader_parameter("albedo_tex", tex)
+			m.set_shader_parameter("use_texture", true)
+			if ramp == "":
+				m.set_shader_parameter("ramp_id", -1)
 	# Texels per world unit IS pixels per world unit. They are the same number
 	# because that is the entire trick: one texel lands on one screen pixel and
 	# never drifts off it.

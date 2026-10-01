@@ -35,6 +35,25 @@ uniform float contrast : hint_range(0.0, 0.5) = 0.10;
 uniform float seed = 0.0;
 uniform int ramp_id = -1;   // -1: no ramp, snap across the whole palette
 
+// An authored texture, for art that arrives with its colour in an atlas.
+//
+// Everything else here projects a pattern from world space precisely so that
+// nothing needs UVs. This is the exception, and it exists because a model from
+// an asset pack keeps all of its colour in a texture: the panels, the stripes
+// and the warning lights are texels, not geometry, so ignoring the atlas turns
+// a detailed module into one flat shape.
+//
+// filter_nearest and no mipmaps, like every other sampler in this pipeline --
+// an atlas is a grid of flat regions and interpolating across their borders
+// bleeds one region's colour into its neighbour, which at this resolution is
+// the difference between a panel line and a smear.
+//
+// The post pass still quantizes whatever comes out, so a sampled colour lands
+// on the palette exactly as a procedural one does. The texture decides WHICH
+// colour a face is, not what colours exist.
+uniform sampler2D albedo_tex : source_color, filter_nearest, repeat_enable;
+uniform bool use_texture = false;
+
 varying vec3 world_pos;
 varying vec3 world_normal;
 
@@ -115,6 +134,13 @@ void fragment() {
 	// downstream cuts lightness into bands, so detail expressed that way
 	// becomes real pattern in the final image instead of being averaged off.
 	vec3 c = mix(albedo, tint, clamp(v * tint_mix, 0.0, 1.0));
+	if (use_texture) {
+		// The atlas replaces the colour but NOT the pattern: the procedural
+		// value still modulates lightness a little, so a large flat region
+		// keeps some surface rather than reading as paper. contrast is the
+		// knob, and a textured material usually wants a smaller one.
+		c = texture(albedo_tex, UV).rgb;
+	}
 	ALBEDO = c * (1.0 + (v - 0.5) * 2.0 * contrast);
 	// The ramp this surface belongs to, smuggled out through the roughness
 	// channel of the normal buffer so the post pass can snap within one ramp

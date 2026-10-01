@@ -10,7 +10,8 @@
       "contrast": 0.16,
       "albedo": "#2b6c38",
       "tint": "#76935e",
-      "tint_mix": 0.45
+      "tint_mix": 0.45,
+      "ramp": "foliage"
     },
     "earth": {
       "pattern": 1,
@@ -18,7 +19,8 @@
       "contrast": 0.13,
       "albedo": "#76502e",
       "tint": "#987b5d",
-      "tint_mix": 0.35
+      "tint_mix": 0.35,
+      "ramp": "earth"
     },
     "stone": {
       "pattern": 3,
@@ -26,7 +28,8 @@
       "contrast": 0.14,
       "albedo": "#666c79",
       "tint": "#ada6b1",
-      "tint_mix": 0.3
+      "tint_mix": 0.3,
+      "ramp": "neutral"
     },
     "brick": {
       "pattern": 3,
@@ -34,7 +37,8 @@
       "contrast": 0.18,
       "albedo": "#9c633b",
       "tint": "#ba9f86",
-      "tint_mix": 0.3
+      "tint_mix": 0.3,
+      "ramp": "clay"
     },
     "plates": {
       "pattern": 2,
@@ -42,7 +46,8 @@
       "contrast": 0.15,
       "albedo": "#666c79",
       "tint": "#31343d",
-      "tint_mix": 0.25
+      "tint_mix": 0.25,
+      "ramp": "neutral"
     },
     "wood": {
       "pattern": 4,
@@ -50,7 +55,8 @@
       "contrast": 0.14,
       "albedo": "#9c633b",
       "tint": "#6d2d29",
-      "tint_mix": 0.25
+      "tint_mix": 0.25,
+      "ramp": "wood"
     },
     "thatch": {
       "pattern": 5,
@@ -58,7 +64,8 @@
       "contrast": 0.17,
       "albedo": "#987b5d",
       "tint": "#b8a896",
-      "tint_mix": 0.4
+      "tint_mix": 0.4,
+      "ramp": "earth"
     },
     "clay": {
       "pattern": 1,
@@ -66,7 +73,8 @@
       "contrast": 0.09,
       "albedo": "#bf6243",
       "tint": "#d9ad8f",
-      "tint_mix": 0.25
+      "tint_mix": 0.25,
+      "ramp": "clay"
     },
     "water": {
       "shader": "water",
@@ -89,7 +97,8 @@
       "contrast": 0.0,
       "albedo": "#4a6085",
       "tint": "#4a6085",
-      "tint_mix": 0.0
+      "tint_mix": 0.0,
+      "ramp": "sky"
     }
   },
   "_water_note": "foam_depth and depth_fade are measured ALONG THE VIEW RAY, not vertically. A shelf 0.18 units under the surface is 0.36 of water away at a 30 degree camera and 0.18 at a side-on one, so the same pond foams differently per rig. Tune foam_depth against the rig the game actually ships in.",
@@ -140,5 +149,6 @@
       "alpha_deep": 0.72
     }
   },
-  "_generated": "The material library the addon falls back to. Generated; edit look/materials.json."
+  "_ramp_note": "`ramp` names the run of palette entries this material shades along. The post pass snaps within that run instead of across the whole palette, so a shading band stays on one material's colours and an outline is one real step down the ramp. A material with no `ramp` falls back to searching everything, which is what every material did before ramps existed.",
+  "_generated": "The look the addon falls back to when a project has not supplied its own. Generated from look/default.json by tools/sync_defaults.py -- edit that, not this."
 }

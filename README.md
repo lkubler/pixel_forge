@@ -63,16 +63,42 @@ Built after `greenhouse_idle`, where hand-drawn art was the bottleneck.
 - **A look that outlives the game.** `look/default.json` is not a project
   asset. Two games sharing it look related with no asset in common.
 
-## Two hard constraints
+## Install it in a game
 
-**Forward+ only.** `hint_normal_roughness_texture` does not compile under the
-Mobile or Compatibility renderers — it resolves to a buffer they never write.
-Without normals there is no crease detection, so outlines degrade to silhouette
-only. `greenhouse_idle` runs on GL Compatibility; this cannot.
+It is a Godot addon. Copy `godot/addons/pixel_forge/` into a project, enable it
+in **Project Settings → Plugins**, drop a **PixelStage** node into a scene and
+put your 3D world under it as children. Nothing else is copied — the addon
+ships its own look, palette, material library and camera rigs, so it produces a
+correct frame in a project that contains nothing but the addon.
+
+`./check.sh newproject` is the test of exactly that claim: it builds a
+brand-new project in `/tmp`, installs only the addon folder, and checks the
+frame that comes out against the addon's own default look.
+
+`godot/addons/pixel_forge/README.md` carries the table of wiring that is not
+guessable — eight things that each fail silently, and the reason this is an
+addon rather than a folder of files to copy.
+
+## Three hard constraints
+
+**Forward+, for now.** `hint_normal_roughness_texture` does not compile under
+the Mobile or Compatibility renderers — it resolves to a buffer they never
+write. The addon now ships a Compatibility variant of the post shader that
+rebuilds normals from the depth buffer instead, and it compiles and runs; but
+interior creases are lost (silhouettes survive almost exactly) and the lit
+frame itself still differs between renderers by a mean of 33/255, so a web
+build does not yet look like the desktop build. All of it is measured in
+`docs/web-export.md`; `./check.sh normals` and `./check.sh compat` reproduce
+it.
 
 **The post-process must be a spatial shader on a full-screen quad**, not a
 `canvas_item` shader on a `ColorRect`. Depth and normals exist only in the 3D
 pass. A 2D shader can quantize but can never draw an outline.
+
+**Everything transparent carries the look itself.** The post quad cannot see a
+transparent surface, so each one quantizes and blends itself — four rules, all
+of which fail silently. `docs/transparency.md`, and
+`shaders/pixel_transparent.gdshaderinc` which carries them as code.
 
 ## What it costs
 
@@ -149,6 +175,10 @@ changes.
 ./check.sh debug edges             # what the outline pass is finding
 ./check.sh debug mask              # which objects are allowed one
 ./check.sh oracle                  # does the GLSL still agree with the python
+./check.sh newproject              # the addon in an EMPTY project, nothing else
+./check.sh normals                 # can normals come from depth instead
+./check.sh compat                  # how far a web build is from the desktop one
+./check.sh horizon grove           # how much sky each camera angle gets
 ./check.sh zoom /tmp/a.png 160 60 100 70    # look at a detail, nearest-neighbour
 ```
 
@@ -158,14 +188,16 @@ or a threshold — and each view rules out one of them in one screenshot.
 
 ## The look is written twice, on purpose
 
-`tools/quantize.py` and `godot/shaders/pixel_post.gdshader` implement the same
-rules in two languages. The Python one is slow and testable; the GLSL one is
+`tools/quantize.py` and
+`godot/addons/pixel_forge/shaders/pixel_post_core.gdshaderinc` implement the
+same rules in two languages. The Python one is slow and testable; the GLSL one is
 fast and runs where nothing can be asserted about it.
 
 `./check.sh oracle` renders the unquantized frame, pushes it through the Python
 chain, and diffs the result against the shader's own output. Currently
-**99.92% of pixels identical** — the rest are band-boundary rounding, where the
-GPU rounds in float and the reference rounds an 8-bit screenshot.
+**99.59% of pixels identical** — the rest are band-boundary rounding, where the
+GPU rounds in float and the reference rounds an 8-bit screenshot, and a
+gradient sky puts more pixels near a boundary than a flat one did.
 
 Two implementations of one rule drift, and drift here is invisible: both halves
 keep producing plausible pixel art, just not the *same* pixel art. That check
@@ -180,17 +212,19 @@ is the only thing standing between you and finding out months later.
 | `look/default.json` | the look. Resolution, palette, posterize, outline, light rig |
 | `look/rigs/*.json` | camera rigs. `side_on` is the Noita view |
 | `look/palettes/*` | palettes as JSON, plus a strip to look at |
-| `godot/` | the Godot 4 project: shaders, runtime scripts, demo scene |
-| `godot/shaders/pixel_post.gdshader` | the look, applied to the frame |
-| `godot/shaders/pixel_surface.gdshader` | texel-locked triplanar surface patterns |
-| `godot/shaders/pixel_water.gdshader` | depth-aware water that quantizes itself |
+| `godot/` | the Godot 4 project: the addon, plus the demo that exercises it |
+| `godot/addons/pixel_forge/` | **the addon.** This is the part a game installs |
+| `godot/addons/pixel_forge/README.md` | how to use it, and the wiring that is not guessable |
+| `godot/addons/pixel_forge/shaders/` | every shader: post, surface, water, and the shared includes |
+| `godot/addons/pixel_forge/src/` | PixelStage, PixelMesh, the camera, the clock, the post pass |
+| `godot/addons/pixel_forge/defaults/` | the look the addon falls back to, so an empty project works |
+| `godot/src/demo.gd` | the measurement harness. Not part of the addon |
 | `look/materials.json` | the material library. Per-game data |
 | `look/palettes/*.ramps.json` | the ramp definitions. Per-game art direction |
-| `godot/src/pixel_post.gd` | the full-screen quad and the outline mask pass |
-| `godot/src/pixel_stage.gd` | the low-res SubViewport and the upscaled blit that carries the sub-pixel offset |
-| `godot/src/pixel_clock.gd` | the stepped animation clock, and position snapping |
-| `godot/src/pixel_camera.gd` | orthographic, snapped to the pixel grid, keeps the remainder |
+| `docs/transparency.md` | the four rules every transparent surface has to follow |
+| `docs/web-export.md` | what Compatibility can and cannot do, measured |
 | `tools/*.py` | the reference chain and the checkers. Stdlib only, no pip |
+| `tools/newproject/` | the empty project `./check.sh newproject` builds |
 | `godot/look/` | **generated** by `./check.sh sync`. Never edit |
 
 Nothing in `tools/` imports outside the standard library — no `pip install`

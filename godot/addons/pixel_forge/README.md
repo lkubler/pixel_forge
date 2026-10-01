@@ -1,0 +1,92 @@
+# pixel_forge
+
+A 3D Godot game, rendered as pixel art in real time. Not baked sprites — the
+game is a real 3D project and the look is applied on the way to the screen,
+which is what makes per-asset art direction, dynamic shadows and a moving light
+possible at all.
+
+## Install
+
+Copy `addons/pixel_forge/` into your project and enable it in
+**Project → Project Settings → Plugins**. Nothing else is copied: the addon
+ships its own look, palette, material library and camera rigs, so it produces a
+correct frame in a project that contains nothing but the addon.
+
+Enabling it also checks the project settings the look depends on and prints
+what is wrong and why. It does not change them for you — they are project-wide
+and you may have meant it.
+
+## Use
+
+Drop a **PixelStage** node into a scene and put your 3D world under it as
+children. That is the whole integration:
+
+```
+Main
+└── PixelStage          rig_name "three_quarter", target (0, 0.5, 0)
+    ├── Box             PixelMesh, material_name "brick"
+    └── Ground          PixelMesh, material_name "grass", outlined off
+```
+
+PixelStage reads the look, builds a SubViewport at the authoring resolution,
+makes the camera and the lights the look asks for, moves your children into the
+render world, and blits the result to the window at a whole-number zoom.
+
+**PixelMesh** is a MeshInstance3D that takes its material from the library by
+name — a dropdown of what is actually in the library — and carries an
+`outlined` checkbox. There are no UVs anywhere and no textures to import: the
+surface shader projects from world space, so a material is a NAME and a
+transform. The same name means a different colour under a different palette,
+which is how a scene gets re-art-directed without being re-exported.
+
+Supply your own look by putting it at `res://look/look.json` (and materials at
+`res://look/materials.json`, rigs in `res://look/rigs/`). Anything you do not
+supply falls back to the addon's copy in `defaults/`.
+
+## The wiring that is not guessable
+
+Every row below was found the hard way, and not one of them announces itself.
+They are the reason this is an addon rather than a folder of files to copy:
+each one is encapsulated now, and this table is here so that nobody has to
+rediscover them when something inevitably has to be changed.
+
+| thing | why |
+|---|---|
+| post material `render_priority = -128` | Godot copies the screen once, after opaque and before transparent. Sorted last, the quad covers the frame with a copy taken before transparent geometry existed, and every transparent surface vanishes with no error. Sorted FIRST it finishes the opaque frame and gets out of the way. |
+| outline mask on visual layer 2 | the mask SubViewport's camera culls to that layer, and its ALPHA is the mask. That is what makes an outline a per-asset decision instead of a global one. |
+| `content_scale_size`, not `Window.size` | the root viewport reports the WINDOW size, not the 3D render size. |
+| the class-cache reimport in `check.sh` | a new `class_name` without it fails as "could not find type", which reads as a code error and is not one. |
+| Forward+ in project settings | `hint_normal_roughness_texture` does not compile anywhere else. See `docs/web-export.md` — the addon now ships a Compatibility variant, but the picture is not yet the same picture. |
+| MSAA, screen-space AA and TAA all off | each averages neighbouring samples, which is the one thing a pixel must never do. |
+| include guards, never `#pragma once` | Godot's shader preprocessor knows exactly one pragma. On any other it abandons preprocessing for the whole shader and the error is `Tokenizer: Unknown character '#'`, pointing at the first directive of the INCLUDING file — a syntax error reported in a file that has nothing wrong with it. |
+| `screen_is_linear` / `albedo_is_linear` | Forward+ hands the post pass linear values and wants linear back. Compatibility does not, and the two directions do not even have the same answer. Getting it wrong shifts every colour in the frame and leaves the palette check failing by a hair on every pixel, with nothing visibly wrong. |
+
+## What is in here
+
+```
+plugin.cfg, plugin.gd      the addon, and the project-settings check
+src/look.gd                the look file, and the palette as two textures
+src/materials.gd           the material library, by name
+src/pixel_stage.gd         the SubViewport, the blit, the drop-in node
+src/pixel_camera.gd        the pixel-snapped orthographic camera
+src/pixel_clock.gd         the 12fps stepped animation clock
+src/pixel_post.gd          the post pass and the outline mask viewport
+src/pixel_mesh.gd          a mesh that names its material
+shaders/pixel_post.gdshader         Forward+ variant
+shaders/pixel_post_compat.gdshader  Compatibility variant
+shaders/pixel_post_core.gdshaderinc the look itself, shared by both
+shaders/pixel_surface.gdshader      texel-locked triplanar surfaces
+shaders/pixel_water.gdshader        the worked example of transparency
+shaders/pixel_transparent.gdshaderinc  the four transparency rules, as code
+shaders/pixel_normals.gdshaderinc   normals rebuilt from the depth buffer
+shaders/oklab.gdshaderinc           the colour space everything measures in
+defaults/                  look, materials and rigs, so an empty project works
+```
+
+## Two things to read before changing a shader
+
+- `docs/transparency.md` — the post quad cannot see a transparent surface, so
+  every transparent thing carries the look itself. Four rules, all of which
+  fail silently.
+- `docs/web-export.md` — what the Compatibility renderer can and cannot do, and
+  exactly how far a web build currently is from the desktop picture.

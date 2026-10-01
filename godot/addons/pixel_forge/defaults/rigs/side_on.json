@@ -1,0 +1,15 @@
+{
+  "name": "side_on",
+  "note": "Noita: a wall cut away, looked at straight on. Zero tilt -- the moment elevation is not 0 you are looking at a floor, and flat 2D-style collision stops agreeing with what is drawn.",
+  "elevation_deg": 0.0,
+  "azimuth_deg": 0.0,
+  "roll_deg": 0.0,
+  "frame_px": [
+    320,
+    180
+  ],
+  "distance": 12.0,
+  "depth_far": 64.0,
+  "snap": true,
+  "_convention": "Godot: elevation is pitch DOWN toward the scene, azimuth is yaw. Applied as rotation_degrees = (-elevation, azimuth, roll). Godot's camera looks down its own -Z with no rotation, so elevation 0 is already horizontal -- unlike Blender, where it would be 90."
+}

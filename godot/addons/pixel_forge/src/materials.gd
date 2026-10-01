@@ -8,10 +8,11 @@ extends RefCounted
 ## Building a scene is placing shapes and naming materials.
 
 const PATH := "res://look/materials.json"
+const FALLBACK := "res://addons/pixel_forge/defaults/materials.json"
 
 const SHADERS := {
-	"surface": "res://shaders/pixel_surface.gdshader",
-	"water": "res://shaders/pixel_water.gdshader",
+	"surface": "res://addons/pixel_forge/shaders/pixel_surface.gdshader",
+	"water": "res://addons/pixel_forge/shaders/pixel_water.gdshader",
 }
 
 var _shader: Shader
@@ -24,11 +25,31 @@ var _look: Look
 
 func _init(look: Look) -> void:
 	_look = look
-	_shader = load("res://shaders/pixel_surface.gdshader")
+	_shader = load("res://addons/pixel_forge/shaders/pixel_surface.gdshader")
 	_tpu = look.pixels_per_unit()
-	var text := FileAccess.get_file_as_string(PATH)
-	assert(text != "", "no materials at %s -- run ./check.sh sync" % PATH)
+	var path := PATH if FileAccess.file_exists(PATH) else FALLBACK
+	var text := FileAccess.get_file_as_string(path)
+	assert(text != "", "no materials at %s" % path)
 	_defs = JSON.parse_string(text)["materials"]
+
+static func library_path() -> String:
+	## The project's library if it has one, the addon's otherwise.
+	return PATH if FileAccess.file_exists(PATH) else FALLBACK
+
+static func names_on_disk() -> PackedStringArray:
+	## The material names without building anything, for the editor dropdown.
+	## PixelMesh needs them before there is a running stage to ask.
+	var text := FileAccess.get_file_as_string(library_path())
+	if text == "":
+		return PackedStringArray()
+	var parsed = JSON.parse_string(text)
+	if typeof(parsed) != TYPE_DICTIONARY or not parsed.has("materials"):
+		return PackedStringArray()
+	var out := PackedStringArray()
+	for k in parsed["materials"].keys():
+		out.append(String(k))
+	out.sort()
+	return out
 
 func names() -> Array:
 	return _defs.keys()
@@ -73,6 +94,10 @@ func _build_water(m: ShaderMaterial, d: Dictionary) -> void:
 	# The water carries its own copy of the palette, because it has to do its
 	# own snapping -- the post pass cannot reach a transparent surface.
 	var q: Dictionary = _look.quantize()
+	# The same renderer question the post pass asks. Every transparent
+	# surface has to agree about this or it snaps against a shifted frame.
+	m.set_shader_parameter("screen_is_linear", PixelPost.screen_is_linear())
+	m.set_shader_parameter("albedo_is_linear", PixelPost.screen_is_linear())
 	m.set_shader_parameter("palette_tex", _look.palette)
 	m.set_shader_parameter("palette_oklab_tex", _look.palette_oklab)
 	m.set_shader_parameter("palette_size", _look.palette_size)

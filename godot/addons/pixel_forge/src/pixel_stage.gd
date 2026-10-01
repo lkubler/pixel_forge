@@ -1,7 +1,11 @@
 class_name PixelStage
 extends Node
-## The low-resolution stage: a SubViewport the 3D renders into, and the
-## upscaled view of it that reaches the window.
+## Drop this into a scene, put your 3D world under it as children, and the
+## game renders as pixel art. That is the whole addon from the outside.
+##
+## What it owns: a SubViewport the 3D renders into at the authoring resolution,
+## the camera, the lights the look file asks for, the post-process pass, and
+## the upscaled blit of the result to the window.
 ##
 ## The root viewport cannot do this job. Under stretch mode "viewport" the
 ## engine owns the scaling, which means there is nowhere to apply a sub-pixel
@@ -11,12 +15,45 @@ extends Node
 ## The viewport is rendered one pixel larger than the frame on every side. That
 ## margin is what a sub-pixel shift slides into; without it, shifting the image
 ## drags an empty edge in behind it.
+##
+## Deliberately NOT a @tool script. Everything here builds a SubViewport, moves
+## nodes between parents and drives a second camera every frame, none of which
+## wants to be happening while somebody is editing the scene -- and the thing
+## being verified is the rendered frame, which only a running project has.
 
 const PAD := 1
+const RIG_DIR := "res://look/rigs/"
+const RIG_FALLBACK := "res://addons/pixel_forge/defaults/rigs/"
+
+## The look file. Left empty, the project's res://look/look.json is used if it
+## has one and the addon's default otherwise -- which is what lets this work in
+## an empty project with nothing copied into it.
+@export_file("*.json") var look_path: String = ""
+## Which camera rig: the name of a file in res://look/rigs/, or one of the
+## addon's own (side_on, three_quarter, isometric).
+@export var rig_name: String = "side_on"
+## Where the camera points, in world units.
+@export var target := Vector3.ZERO
+## Lights and environment from the look file. Turn this off only to supply your
+## own -- the look's light rig is part of the art direction, not scene dressing.
+@export var lights_from_look: bool = true
+## The sub-pixel blit offset. Off, the camera moves in visible whole-pixel
+## steps; this is the switch to judge that trade with, not to ship off.
+@export var subpixel: bool = true
+## How pixely, overriding the look's own `authoring.scale`. 0 means use the
+## look's.
+@export var scale_override: float = 0.0
+## Build everything on _ready(). The demo harness turns this off because it
+## overrides the rig, the resolution and the scale from the command line and
+## has to do so between construction and build.
+@export var autobuild_enabled: bool = true
 
 var frame: Vector2i
 var zoom: int = 1
-var subpixel: bool = true
+
+var look: Look
+var mats: Materials
+var clock: PixelClock
 
 var viewport: SubViewport
 var world: Node3D
@@ -24,12 +61,96 @@ var camera: PixelCamera
 var post: PixelPost
 var display: TextureRect
 
-func build(look: Look, rig: Dictionary, window: Vector2i) -> void:
-	frame = Vector2i(int(rig["frame_px"][0]), int(rig["frame_px"][1]))
+var _built := false
+
+func _ready() -> void:
+	if autobuild_enabled and not _built:
+		autobuild()
+
+func autobuild() -> void:
+	## The drop-in path: read the look, build everything, and move whatever the
+	## user parented to this node into the render world.
+	##
+	## The children are captured BEFORE the viewport is built, because from
+	## that moment on this node has children of its own that must not be swept
+	## into the scene being rendered.
+	var contents: Array[Node] = []
+	for child in get_children():
+		if child is Node3D:
+			contents.append(child)
+
+	look = Look.new(look_path)
+	if scale_override > 0.0:
+		look.data["authoring"]["scale"] = scale_override
+	mats = Materials.new(look)
+	ensure_clock(look)
+
+	var rig := load_rig(rig_name)
+	build(look, rig, get_window().size)
+
+	for child in contents:
+		child.reparent(world, false)
+
+	# Materials are applied HERE and not in each mesh's own _ready, because a
+	# child is ready before its parent is: at the moment a PixelMesh wakes up
+	# there is no stage yet, and so no look and no library to ask.
+	apply_materials(world)
+
+	if lights_from_look:
+		build_lights(look)
+	attach_post(look)
+	mats.set_frame(frame)
+	camera.aim_at(target, float(rig.get("distance", 12.0)))
+
+func apply_materials(node: Node) -> void:
+	## Give every PixelMesh under `node` its material from this stage's look.
+	if node is PixelMesh:
+		node.apply(mats)
+	for child in node.get_children():
+		apply_materials(child)
+
+static func load_rig(name: String) -> Dictionary:
+	## The project's rig if it has one, the addon's otherwise.
+	var path := RIG_DIR + name + ".json"
+	if not FileAccess.file_exists(path):
+		path = RIG_FALLBACK + name + ".json"
+	var text := FileAccess.get_file_as_string(path)
+	assert(text != "", "no rig '%s' at %s" % [name, path])
+	return JSON.parse_string(text)
+
+static func ensure_clock(look: Look) -> PixelClock:
+	## One clock per game, reachable from anywhere through PixelClock.now().
+	## Made here rather than left to the game, because everything that moves is
+	## supposed to read it and a missing clock does not fail -- it just quietly
+	## animates at 60fps and undoes half the look.
+	if PixelClock.instance and is_instance_valid(PixelClock.instance):
+		return PixelClock.instance
+	var c := PixelClock.new()
+	c.configure(look)
+	c.name = "PixelClock"
+	Engine.get_main_loop().root.add_child.call_deferred(c)
+	return c
+
+func build(look_in: Look, rig: Dictionary, window: Vector2i) -> void:
+	look = look_in
+	_built = true
+	# A caller driving build() directly may have its own library already --
+	# demo.gd does. Making a second one here would give the scene two material
+	# caches for one look, and then two ShaderMaterials per name, which looks
+	# like nothing at all until one of them is updated and the other is not.
+	if mats == null:
+		mats = Materials.new(look)
+	var sc := look.scale()
+	frame = Vector2i(int(round(float(rig["frame_px"][0]) * sc)),
+					 int(round(float(rig["frame_px"][1]) * sc)))
 
 	viewport = SubViewport.new()
 	viewport.size = frame + Vector2i(PAD * 2, PAD * 2)
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	# Every one of these four averages neighbouring samples together, and
+	# averaging neighbours is the one thing a pixel must never do. They are off
+	# in project.godot as well; set here too so the addon is correct in a
+	# project whose settings nobody has touched.
 	viewport.msaa_3d = Viewport.MSAA_DISABLED
 	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	viewport.use_taa = false
@@ -37,6 +158,7 @@ func build(look: Look, rig: Dictionary, window: Vector2i) -> void:
 	add_child(viewport)
 
 	world = Node3D.new()
+	world.name = "World"
 	viewport.add_child(world)
 
 	camera = PixelCamera.new()
@@ -57,10 +179,99 @@ func build(look: Look, rig: Dictionary, window: Vector2i) -> void:
 	add_child(display)
 	_place(window)
 
-func attach_post(look: Look) -> void:
+func build_lights(look_in: Look) -> void:
+	## The environment and the key/fill pair come from the LOOK, not from a
+	## .tres nobody remembers editing. Ambient energy in particular belongs
+	## there: it decides how much lightness range the quantizer has to work
+	## with, which makes it a look decision rather than a scene decision.
+	var l: Dictionary = look_in.light()
+
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Look.color_of(String(l.get("sky", "#262d3f")))
+
+	# A gradient backdrop, when the look asks for one. Neither showcase scene
+	# had any sky above its horizon, which is the cheapest thing wrong with
+	# both of them -- a flat background colour reads as "nothing was modelled
+	# there" and a gradient reads as distance.
+	#
+	# Done with the engine's own procedural sky rather than a quad behind the
+	# geometry: a quad has to be placed relative to the far ridge of whatever
+	# scene it is in, and the sky does not, so one look file can give every
+	# scene a horizon without knowing anything about any of them. It is part of
+	# the opaque frame, so the post pass quantizes it with everything else and
+	# it needs none of the transparency rules.
+	var grad: Dictionary = l.get("sky_gradient", {})
+	if grad.has("top") and grad.has("horizon"):
+		var sky_mat := ProceduralSkyMaterial.new()
+		sky_mat.sky_top_color = Look.color_of(String(grad["top"]))
+		sky_mat.sky_horizon_color = Look.color_of(String(grad["horizon"]))
+		# The ground half of the procedural sky is set to the horizon colour on
+		# both counts. Anything else draws a second horizon BELOW the real one,
+		# which is visible wherever the terrain does not quite reach the bottom
+		# of an orthographic frame.
+		sky_mat.ground_horizon_color = Look.color_of(String(grad["horizon"]))
+		sky_mat.ground_bottom_color = Look.color_of(String(grad["horizon"]))
+		sky_mat.sun_angle_max = 0.0
+		sky_mat.energy_multiplier = float(grad.get("energy", 1.0))
+		var sky := Sky.new()
+		sky.sky_material = sky_mat
+		env.sky = sky
+		env.background_mode = Environment.BG_SKY
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Look.color_of(l["ambient"])
+	env.ambient_light_energy = float(l.get("ambient_energy", 0.3))
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	var we := WorldEnvironment.new()
+	we.environment = env
+	world.add_child(we)
+
+	var key := DirectionalLight3D.new()
+	key.light_color = Look.color_of(l["key"]["color"])
+	key.light_energy = float(l["key"]["energy"]) * 0.5
+	key.rotation_degrees = Vector3(
+		-float(l["key"]["elevation_deg"]), float(l["key"]["azimuth_deg"]), 0.0)
+	# The shadows are the point, and the thing no baked sprite could have:
+	# one light, moved at runtime, and every object agreeing about the shade.
+	key.shadow_enabled = true
+	key.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	key.shadow_bias = 0.02
+	# The key light must not paint itself into the procedural sky. Left at the
+	# default a DirectionalLight3D draws a sun disk up there, which at this
+	# resolution is a bright blob of off-ramp colours sitting in a sky that was
+	# chosen to be two colours.
+	key.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+	world.add_child(key)
+
+	var fill := DirectionalLight3D.new()
+	fill.light_color = Look.color_of(l["fill"]["color"])
+	fill.light_energy = float(l["fill"]["energy"]) * 0.5
+	fill.rotation_degrees = Vector3(
+		-float(l["fill"]["elevation_deg"]), float(l["fill"]["azimuth_deg"]), 0.0)
+	fill.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+	world.add_child(fill)
+
+func attach_post(look_in: Look) -> void:
 	post = PixelPost.new()
 	world.add_child(post)
-	post.setup(look, camera, viewport.size)
+	post.setup(look_in, camera, viewport.size)
+
+func material(name: String) -> ShaderMaterial:
+	## The material library by name. A surface in this pipeline is a NAME and a
+	## transform: no UVs, no textures, no per-object setup.
+	return mats.get_material(name)
+
+func put(mesh: Mesh, pos: Vector3, material_name: String,
+		outlined: bool = true) -> MeshInstance3D:
+	## Mesh plus position plus a material name -- the whole authoring model, as
+	## one call, so a scene built from code reads like one built in the editor.
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = material(material_name)
+	mi.position = pos
+	world.add_child(mi)
+	PixelPost.set_outlined(mi, outlined)
+	return mi
 
 func _place(window: Vector2i) -> void:
 	# The FRAME is what gets centred, not the padded viewport, so the margin
@@ -81,7 +292,8 @@ func _place(window: Vector2i) -> void:
 	display.position = base - Vector2(PAD, PAD) * float(zoom) + shift
 
 func _process(_delta: float) -> void:
-	_place(get_window().size)
+	if display:
+		_place(get_window().size)
 
 func shot() -> Image:
 	## The frame as rendered, margin cropped off -- what the game actually

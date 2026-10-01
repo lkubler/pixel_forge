@@ -7,12 +7,17 @@ render_mode blend_mix, unshaded, depth_draw_never, specular_disabled;
 // blends itself twice, once per face, and the far side shows through as a
 // second, darker pass of the same water.
 
-// `unshaded` is not a style choice. This shader computes its own colour
-// completely -- depth tint, foam, ripples -- and snaps the result to the
-// palette itself. Let the lighting touch it afterwards and every one of those
-// snapped colours gets multiplied by a light and lands just off the palette:
-// 137 colours that are each a hair away from a legal one, and a look check
-// that fails with nothing visibly wrong in the picture.
+// This is the worked example of all four transparency rules. They are stated
+// once, as code, in pixel_transparent.gdshaderinc, and explained in
+// docs/transparency.md -- read one of those before writing the next
+// transparent shader, because every one of the four fails silently.
+//
+// `unshaded` is rule 3, and it is not a style choice. This shader computes its
+// own colour completely -- depth tint, foam, ripples -- and snaps the result to
+// the palette itself. Let the lighting touch it afterwards and every one of
+// those snapped colours gets multiplied by a light and lands just off the
+// palette: 137 colours that are each a hair away from a legal one, and a look
+// check that fails with nothing visibly wrong in the picture.
 
 // Water, on the same two grids as everything else: whole texels in space,
 // whole steps in time.
@@ -30,7 +35,8 @@ render_mode blend_mix, unshaded, depth_draw_never, specular_disabled;
 // Let the water write depth and it occludes itself, and the difference is
 // zero everywhere.
 
-#include "res://shaders/oklab.gdshaderinc"
+#include "res://addons/pixel_forge/shaders/oklab.gdshaderinc"
+#include "res://addons/pixel_forge/shaders/pixel_transparent.gdshaderinc"
 
 uniform sampler2D scene_depth : hint_depth_texture, filter_nearest;
 uniform sampler2D screen_tex : hint_screen_texture, filter_nearest;
@@ -77,20 +83,6 @@ float value_noise(vec2 p) {
 	f = f * f * (3.0 - 2.0 * f);
 	return mix(mix(hash21(i), hash21(i + vec2(1, 0)), f.x),
 			   mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), f.x), f.y);
-}
-
-vec3 snap_to_palette(vec3 lab) {
-	float best = 1e9;
-	int chosen = 0;
-	for (int i = 0; i < palette_size; i++) {
-		vec3 d = texelFetch(palette_oklab_tex, ivec2(i, 0), 0).rgb - lab;
-		float dd = dot(d, d);
-		if (dd < best) {
-			best = dd;
-			chosen = i;
-		}
-	}
-	return texelFetch(palette_tex, ivec2(chosen, 0), 0).rgb;
 }
 
 void fragment() {
@@ -170,20 +162,15 @@ void fragment() {
 	// from 3/3 to 0/3 with nothing visibly wrong. Mixing first and quantizing
 	// the result keeps the guarantee, and ALPHA stays at 1.
 	float a_mix = max(mix(alpha_shallow, alpha_deep, d), max(shore, wrinkle * 0.7));
-	vec3 behind_rgb = pf_linear_to_srgb(texture(screen_tex, look_uv).rgb);
+	vec3 behind_rgb = pf_screen_read(screen_tex, look_uv);
 	c = mix(behind_rgb, c, a_mix);
 
 	// The same banding and the same palette the post pass uses, applied here
 	// because the post pass cannot reach this surface.
-	vec3 lab = pf_srgb_to_oklab(c);
-	if (posterize_levels > 0) {
-		float lv = float(posterize_levels);
-		float lo = posterize_range.x;
-		float hi = max(posterize_range.y, lo + 0.001);
-		lab.x = lo + (round(clamp((lab.x - lo) / (hi - lo), 0.0, 1.0) * lv) / lv) * (hi - lo);
-	}
+	vec3 lab = pf_posterize(pf_srgb_to_oklab(c), posterize_levels, posterize_range);
 
-	ALBEDO = pf_srgb_to_linear(snap_to_palette(lab));
+	ALBEDO = pf_screen_write(
+		pf_snap_to_palette(palette_tex, palette_oklab_tex, palette_size, lab));
 	ALPHA = 1.0;
 	ROUGHNESS = 1.0;
 	METALLIC = 0.0;

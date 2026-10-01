@@ -35,9 +35,85 @@ Everything below was executed on this machine — Godot 4.7.2, Metal, Forward+.
 | texel-locked triplanar | 4x zoom on the brick/grass boundary: one-pixel mortar lines, no anti-aliasing, hard triplanar transitions, all on-palette |
 | textured scene, whole look | 2.86 ms/frame (350 fps) at 320x180; the look itself 0.72 ms; oracle holds at 99.65% |
 | cost of the stylize stages | 320x180 with everything on: 3.61 ms/frame (277 fps), a whole look of 1.19 ms |
+| the addon in an empty project | `./check.sh newproject` -- a project built from scratch in /tmp containing three files plus `addons/pixel_forge/`, nothing else copied: 480x270, palette-exact, outlines present, ground correctly opted out |
+| the addon did not change the look | oracle 99.66% before the move and 99.66% after; both showcase scenes still pass their own palettes; rigs 3/3 |
+| ordered dithering | `dither: bayer4` on BOTH sides: oracle 99.50%. Visibly stipples the transition between two ramp steps rather than banding hard |
+| normals rebuilt from depth | `./check.sh normals` -- see the table below, and `docs/web-export.md` |
+| the pipeline under Compatibility | it compiles and runs, which it could not before the post shader was split. The frame is wrong; `./check.sh compat` measures how wrong |
+| cost after the refactor | 320x180: whole look +0.99 ms, outline pass +0.87 ms, mask viewport +0.82 ms. No regression from sharing the snap between post and water |
 
 `./check.sh selftest` needs no GPU, no Godot and no network. `./check.sh
 oracle` needs Godot and is the one that matters most.
+
+## The web spike, measured
+
+The question was whether the outline pass can get its normals from the depth
+buffer, so the pipeline stops being Forward+ only. Full account in
+`docs/web-export.md`; reproduce with `./check.sh normals`.
+
+**Three reconstructions, against the normal-roughness buffer:**
+
+| | median angle | 90th pct | 99th pct |
+|---|---|---|---|
+| nearer neighbour per axis (what ships) | 0.00 deg | 0.78 | 124.95 |
+| screen-space derivatives | 0.00 deg | 1.34 | 124.95 |
+| plain forward differences | 0.00 deg | 2.04 | 124.95 |
+
+Those numbers are nearly identical and they are *not* the measurement that
+matters, which is the point worth keeping. The outline pass is a threshold on
+the 1% that disagree, so a frame can be 94% within 5 degrees and still have
+every silhouette drawn twice:
+
+| outline pass, side-on demo | kept | invented |
+|---|---|---|
+| nearer neighbour per axis | 689 / 691 (99.7%) | **0** |
+| plain forward differences | 691 / 691 (100%) | **699** |
+
+**And the demo scene was not representative.** It is built from Godot's own
+primitives, which are smooth shaded -- the opposite of the premise that the
+reconstruction relies on. On the flat-shaded showcase geometry:
+
+| grove, 640x360 | kept | invented |
+|---|---|---|
+| nearer neighbour per axis | 2635 / 3316 (79.5%) | 307 (9.3%) |
+| plain forward differences | 2580 (77.8%) | 2417 (72.9%) |
+| silhouettes only (normal test off) | 1172 / 1253 (93.5%) | 17 (1.4%) |
+
+The loss is concentrated entirely in interior creases, and structurally so: a
+crease is a normal discontinuity across a surface that is continuous in depth,
+so there is no step for a depth-derived normal to see.
+
+**The screen-space-derivative version cannot be used at all**, which no amount
+of measuring its angles would have revealed. `dFdx` is a property of the 2x2
+fragment quad, not a function of a coordinate, so it can only report the
+current fragment's normal -- and the outline test needs the neighbour's.
+
+**Colour space under Compatibility**, sweeping both flags against grove:
+
+| screen linear | albedo linear | off-palette pixels |
+|---|---|---|
+| no | no | 61,458 |
+| no | yes | 228,795 |
+| yes | no | 8,114 |
+| yes | yes | 228,795 |
+
+Which is why they are two uniforms and not one. But palette conformance turned
+out to be the wrong metric: every one of those four is 51/255 or worse in mean
+channel difference against the Forward+ *picture*, and the lit frame alone --
+`--debug 5`, before any look math -- already differs by 33/255. The remaining
+work is lighting parity, not colour conversion.
+
+## A pre-existing break, found by running the thing
+
+`./check.sh selftest` had been failing with `KeyError: 'depth_near'`. No rig
+file carries that key and none should -- the near plane is a property of the
+camera, not of the shot -- so it broke silently whenever the rigs stopped
+listing it, and the failure read as a missing rig rather than as a stale
+reference. Fixed to `rig.get("depth_near", 0.05)`, which is PixelCamera's own
+near plane. It now reports 18 colours, all on-palette.
+
+Worth recording because `VERIFY.md` claimed it passed. A check nobody runs is
+indistinguishable from a check that does not exist.
 
 ## Transparency, and what it cost to find out
 
@@ -156,10 +232,14 @@ ground is geometry, not taste.
 - **Anything at scale.** The demo is six primitives plus a synthetic load of
   identical boxes. No textured models, no transparency, no particles, no
   animated characters, no real level.
-- **Any renderer but Forward+.** `hint_depth_texture` is implemented in
-  Compatibility and `hint_normal_roughness_texture` is not, so a
-  normals-from-depth path is plausible and entirely untested. See
-  `HANDOVER.md`.
+- **Whether the reconstruction is right in MOTION.** Every normals number
+  above is from single frames. Whether the reconstructed outlines are stable
+  frame to frame, or crawl, has not been looked at.
+- **Which of the three outline options is the right one for a web build.**
+  Silhouette-only, full reconstruction, or desktop-only fidelity -- the numbers
+  are in, the art decision is not made.
+- **Anything under Compatibility beyond "it compiles and runs".** The frame is
+  measurably wrong and the cause is upstream of the post pass.
 - **Anything but an M5.** All numbers are from one machine with a very fast
   GPU. The palette loop is the part that would hurt first on weaker hardware.
 - **Non-integer window sizes.** `zoom` floors to a whole number, so a window
@@ -168,9 +248,8 @@ ground is geometry, not taste.
 
 ## Known sharp edges
 
-- **Forward+ only**, and that is not a setting that can be relaxed — see the
-  README. It also rules out the web export target Compatibility is usually
-  chosen for.
+- **Forward+ for the desktop build.** The Compatibility variant exists, runs,
+  and does not yet produce the same picture -- see `docs/web-export.md`.
 - **The palette is a seed, not a palette.** `greenhouse_32` is median cut over
   the previous game's art. It is coherent and it is not hand-tuned: no
   structured ramps, so a shading band can jump hue between steps. It also

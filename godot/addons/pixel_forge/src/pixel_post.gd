@@ -10,11 +10,28 @@ extends Node3D
 
 const OUTLINE_LAYER := 2
 
+## Two files, one look. They differ only in whether they declare the
+## normal-roughness buffer, which is a compile-time decision because the
+## declaration itself does not compile outside Forward+.
+const SHADER_FORWARD := "res://addons/pixel_forge/shaders/pixel_post.gdshader"
+const SHADER_COMPAT := "res://addons/pixel_forge/shaders/pixel_post_compat.gdshader"
+
 @export var outlines_enabled: bool = true
 @export var quantize_enabled: bool = true
 @export var debug_mode: int = 0
 @export var mask_enabled: bool = true
 @export var atmosphere_enabled: bool = true
+## Where the outline pass gets its normals: 0 the normal-roughness buffer,
+## 1 rebuilt from the depth buffer, 3 rebuilt naively (for measurement only).
+## Left at 0 this follows the renderer, which is almost always what is wanted;
+## set it to 1 under Forward+ to see what a web build will look like.
+## See docs/web-export.md for what the difference actually costs.
+@export var normals_source: int = 0
+## The two colour-space questions, kept apart because under Compatibility they
+## have different answers. Defaulted from the renderer in setup(); exposed so
+## `./check.sh colourmode` can sweep them.
+var screen_linear: bool = true
+var albedo_linear: bool = true
 
 var _look: Look
 var _mat: ShaderMaterial
@@ -28,6 +45,8 @@ func setup(look: Look, camera: Camera3D, frame: Vector2i) -> void:
 	_look = look
 	_camera = camera
 	_frame = frame
+	screen_linear = screen_is_linear()
+	albedo_linear = screen_is_linear()
 	_build_mask_pass()
 	_build_quad()
 	push_uniforms()
@@ -57,7 +76,15 @@ func _build_quad() -> void:
 	quad.size = Vector2(2.0, 2.0)
 
 	_mat = ShaderMaterial.new()
-	_mat.shader = load("res://shaders/pixel_post.gdshader")
+	# The renderer decides, not the project setting. Asking the live
+	# RenderingServer means one exported project can run Forward+ on the
+	# desktop and Compatibility on the web with no second scene and no build
+	# flag -- and means a missing normal buffer can never reach the shader as
+	# a compile error, which is how this was found in the first place.
+	var fwd := has_normal_buffer()
+	_mat.shader = load(SHADER_FORWARD if fwd else SHADER_COMPAT)
+	if not fwd and normals_source == 0:
+		normals_source = 1
 	_mat.set_shader_parameter("palette_tex", _look.palette)
 	_mat.set_shader_parameter("palette_oklab_tex", _look.palette_oklab)
 	_mat.set_shader_parameter("mask_tex", _mask_viewport.get_texture())
@@ -87,6 +114,22 @@ func _build_quad() -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_camera.add_child(mi)
 
+static func has_normal_buffer() -> bool:
+	## Forward+ is the only renderer that writes a normal-roughness buffer.
+	## Mobile does not either, which is easy to forget because it is not the
+	## renderer the web question is about.
+	return RenderingServer.get_current_rendering_method() == "forward_plus"
+
+static func screen_is_linear() -> bool:
+	## Whether the screen texture arrives linear and ALBEDO is expected linear.
+	##
+	## A SEPARATE question from has_normal_buffer, and conflating the two costs
+	## a whole afternoon: Mobile has no normal buffer but is still linear.
+	## Compatibility is the only one of the three that hands over sRGB, and
+	## getting it wrong does not error -- it shifts every colour in the frame
+	## and leaves the palette check failing by a hair on every pixel.
+	return RenderingServer.get_current_rendering_method() != "gl_compatibility"
+
 func push_uniforms() -> void:
 	var q: Dictionary = _look.quantize()
 	var o: Dictionary = _look.outline()
@@ -95,10 +138,19 @@ func push_uniforms() -> void:
 	_mat.set_shader_parameter("posterize_levels", int(q.get("posterize_levels", 8)))
 	var pr: Array = q.get("posterize_range", [0.0, 1.0])
 	_mat.set_shader_parameter("posterize_range", Vector2(float(pr[0]), float(pr[1])))
+	# Ordered dithering is off unless the look names a pattern. Only bayer4
+	# exists; anything else is treated as off rather than guessed at.
+	var dither_on: bool = String(q.get("dither", "none")) == "bayer4"
+	_mat.set_shader_parameter("dither_strength",
+		float(q.get("dither_strength", 0.25)) if dither_on else 0.0)
+	_mat.set_shader_parameter("dither_offset", Vector2(PixelStage.PAD, PixelStage.PAD))
 	_mat.set_shader_parameter("quantize_enabled", quantize_enabled)
 	_mat.set_shader_parameter("outlines_enabled", outlines_enabled and bool(o.get("enabled", true)))
 	_mat.set_shader_parameter("mask_enabled", mask_enabled)
 	_mat.set_shader_parameter("debug_mode", debug_mode)
+	_mat.set_shader_parameter("normals_source", normals_source)
+	_mat.set_shader_parameter("screen_is_linear", screen_linear)
+	_mat.set_shader_parameter("albedo_is_linear", albedo_linear)
 	_mat.set_shader_parameter("normal_threshold", float(o.get("normal_threshold", 0.55)))
 	_mat.set_shader_parameter("outline_darken", float(o.get("darken_L", 0.18)))
 	_mat.set_shader_parameter("texel", Vector2(1.0 / vp.x, 1.0 / vp.y))

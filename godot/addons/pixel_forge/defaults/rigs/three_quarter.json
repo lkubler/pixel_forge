@@ -1,0 +1,15 @@
+{
+  "name": "three_quarter",
+  "note": "Looking down into a room, the greenhouse_idle view. 30 degrees reads as a floor while keeping verticals vertical.",
+  "elevation_deg": 30.0,
+  "azimuth_deg": 0.0,
+  "roll_deg": 0.0,
+  "frame_px": [
+    480,
+    270
+  ],
+  "distance": 16.0,
+  "depth_far": 64.0,
+  "snap": true,
+  "_convention": "Godot: elevation is pitch DOWN toward the scene, azimuth is yaw. Applied as rotation_degrees = (-elevation, azimuth, roll). Godot's camera looks down its own -Z with no rotation, so elevation 0 is already horizontal -- unlike Blender, where it would be 90."
+}

@@ -72,6 +72,12 @@ func _build(rig_name: String) -> void:
 		var sc_def := _scene_def(String(args["scene"]))
 		rig_name = String(sc_def.get("rig", rig_name))
 	var rig := load_rig(rig_name)
+	# Framing overrides, for `./check.sh horizon`. With an orthographic camera
+	# how much sky is in shot is geometry rather than taste -- the angle and the
+	# target have to move together -- so they are worth being able to sweep
+	# without editing two data files per attempt.
+	if args.has("elevation"):
+		rig["elevation_deg"] = float(args["elevation"])
 	if args.has("res"):
 		var wh := String(args["res"]).split("x")
 		rig["frame_px"] = [int(wh[0]), int(wh[1])]
@@ -82,11 +88,13 @@ func _build(rig_name: String) -> void:
 	# zoomed or widened the shot instead of changing how pixely it is.
 	if args.has("scale"):
 		look.data["authoring"]["scale"] = float(args["scale"])
-	var sc := look.scale()
-	if sc != 1.0:
-		rig["frame_px"] = [int(round(float(rig["frame_px"][0]) * sc)),
-						   int(round(float(rig["frame_px"][1]) * sc))]
 	stage = PixelStage.new()
+	# This harness overrides the rig, the resolution and the scale from the
+	# command line, so it has to get between construction and build -- which is
+	# the one case the drop-in path cannot serve. PixelStage.build applies the
+	# look's scale to the frame itself; doing it here as well scaled it twice.
+	stage.autobuild_enabled = false
+	stage.mats = mats
 	stage.subpixel = not args.has("no-subpixel")
 	add_child(stage)
 	stage.build(look, rig, get_window().size)
@@ -95,9 +103,11 @@ func _build(rig_name: String) -> void:
 	if args.has("scene"):
 		var t: Array = _scene_def(String(args["scene"])).get("target", [0, 0, 0])
 		target = Vector3(float(t[0]), float(t[1]), float(t[2]))
+	if args.has("target-y"):
+		target.y = float(args["target-y"])
 	stage.camera.aim_at(target, float(rig.get("distance", 12.0)))
 
-	_build_lights()
+	stage.build_lights(look)
 	if args.has("scene"):
 		_load_showcase(String(args["scene"]))
 	else:
@@ -110,53 +120,16 @@ func _build(rig_name: String) -> void:
 		stage.post.quantize_enabled = not args.has("raw")
 		stage.post.outlines_enabled = not args.has("no-outlines")
 		stage.post.debug_mode = int(args.get("debug", 0))
+		stage.post.normals_source = int(args.get("normals", 0))
+		if args.has("screen-linear"):
+			stage.post.screen_linear = String(args["screen-linear"]) == "1"
+		if args.has("albedo-linear"):
+			stage.post.albedo_linear = String(args["albedo-linear"]) == "1"
 		stage.post.atmosphere_enabled = not args.has("no-atmosphere")
 		stage.post.push_uniforms()
 
-func _build_lights() -> void:
-	var l: Dictionary = look.light()
-
-	# The environment comes from the LOOK, not from a .tres nobody remembers
-	# editing. Ambient energy in particular belongs here: it decides how much
-	# lightness range the quantizer has to work with, which makes it a look
-	# decision rather than a scene decision.
-	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Look.color_of(String(l.get("sky", "#262d3f")))
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Look.color_of(l["ambient"])
-	env.ambient_light_energy = float(l.get("ambient_energy", 0.3))
-	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
-	var we := WorldEnvironment.new()
-	we.environment = env
-	stage.world.add_child(we)
-	var key := DirectionalLight3D.new()
-	key.light_color = Look.color_of(l["key"]["color"])
-	key.light_energy = float(l["key"]["energy"]) * 0.5
-	key.rotation_degrees = Vector3(
-		-float(l["key"]["elevation_deg"]), float(l["key"]["azimuth_deg"]), 0.0)
-	# The shadows are the point, and the thing no baked sprite could have:
-	# one light, moved at runtime, and every object agreeing about the shade.
-	key.shadow_enabled = true
-	key.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	key.shadow_bias = 0.02
-	stage.world.add_child(key)
-
-	var fill := DirectionalLight3D.new()
-	fill.light_color = Look.color_of(l["fill"]["color"])
-	fill.light_energy = float(l["fill"]["energy"]) * 0.5
-	fill.rotation_degrees = Vector3(
-		-float(l["fill"]["elevation_deg"]), float(l["fill"]["azimuth_deg"]), 0.0)
-	stage.world.add_child(fill)
-
 func _put(mesh: Mesh, pos: Vector3, material: String, outlined: bool = true) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.material_override = mats.get_material(material)
-	mi.position = pos
-	stage.world.add_child(mi)
-	PixelPost.set_outlined(mi, outlined)
-	return mi
+	return stage.put(mesh, pos, material, outlined)
 
 static func _scene_def(name: String) -> Dictionary:
 	var text := FileAccess.get_file_as_string("res://look/scenes.json")

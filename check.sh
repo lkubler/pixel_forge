@@ -16,6 +16,14 @@
 #   ./check.sh motion                # does sub-pixel offset actually do anything
 #   ./check.sh anim                  # does the stepped clock actually step
 #   ./check.sh oracle                # does the GLSL agree with the python
+#   ./check.sh normals               # can normals come from depth instead of
+#                                    #   the buffer web exports do not have
+#   ./check.sh compat                # how far the Compatibility renderer (what
+#                                    #   a web export uses) is from Forward+
+#   ./check.sh newproject            # the addon, installed into an EMPTY
+#                                    #   project, with nothing else copied in
+#   ./check.sh horizon grove         # how much sky each camera angle gets, as
+#                                    #   one contact sheet to choose from
 #   ./check.sh look /tmp/a.png       # does a frame obey the look
 #   ./check.sh selftest              # the reference chain, no GPU needed
 #   ./check.sh palette ../greenhouse_idle/sprites    # what colours is art made of
@@ -133,6 +141,148 @@ motion)
 anim)
 	need_godot
 	exec "$GODOT" --path "$PROJECT" -- --anim "$@"
+	;;
+normals)
+	# The web-export question, measured rather than argued about.
+	#
+	# hint_normal_roughness_texture does not compile under Compatibility, which
+	# is the renderer web exports use. hint_depth_texture does. So: render the
+	# same frame with the buffer normals and with normals rebuilt from depth,
+	# under Forward+ where both are available, and diff them. If the difference
+	# is small the pipeline stops being Forward+ only.
+	#
+	# Three comparisons, because they fail differently. The normals themselves
+	# say how good the reconstruction is. The edge view says whether the
+	# outline pass still finds the same edges, which is the thing that actually
+	# matters and is far more sensitive. The final frame says what a player
+	# would see.
+	need_godot
+	# 0 the buffer, 1 the candidate, 3 the plain forward differences that
+	# showed why the candidate has to pick its neighbours.
+	for n in 0 1 3; do
+		"$GODOT" --path "$PROJECT" -- --shot "/tmp/pf_n${n}_look.png" --normals "$n" >/dev/null
+		"$GODOT" --path "$PROJECT" -- --shot "/tmp/pf_n${n}_edges.png" --debug 1 --normals "$n" >/dev/null
+		"$GODOT" --path "$PROJECT" -- --shot "/tmp/pf_n${n}_norm.png" --debug 3 --normals "$n" >/dev/null
+	done
+	# The derivative variant, for its normals only. It cannot drive the outline
+	# pass at all -- dFdx is a property of the fragment quad and cannot be
+	# asked about a neighbour -- so there is no edge view to render for it.
+	"$GODOT" --path "$PROJECT" -- --shot /tmp/pf_n2_norm.png --debug 3 --normals 2 >/dev/null
+	echo
+	python3 tools/imdiff.py --mode vector --label "normals: buffer vs rebuilt from depth (taps)" \
+		--a /tmp/pf_n0_norm.png --b /tmp/pf_n1_norm.png --out /tmp/pf_n_norm_diff.png
+	echo
+	python3 tools/imdiff.py --mode vector --label "normals: buffer vs rebuilt by derivatives" \
+		--a /tmp/pf_n0_norm.png --b /tmp/pf_n2_norm.png
+	echo
+	python3 tools/imdiff.py --mode vector --label "normals: buffer vs plain forward differences" \
+		--a /tmp/pf_n0_norm.png --b /tmp/pf_n3_norm.png
+	echo
+	# The comparison that decides it. Normal angles are forgiving -- 94% of a
+	# frame can agree to within 5 degrees while every silhouette in it draws
+	# twice, because the outline test is a threshold on the 1% that disagree.
+	python3 tools/imdiff.py --mode binary --label "outline pass: plain forward differences" \
+		--a /tmp/pf_n0_edges.png --b /tmp/pf_n3_edges.png
+	echo
+	python3 tools/imdiff.py --mode binary --label "outline pass: nearer neighbour per axis" \
+		--a /tmp/pf_n0_edges.png --b /tmp/pf_n1_edges.png --out /tmp/pf_n_edge_diff.png
+	echo
+	python3 tools/imdiff.py --mode colour --label "the finished frame" \
+		--a /tmp/pf_n0_look.png --b /tmp/pf_n1_look.png --out /tmp/pf_n_look_diff.png
+	echo
+	# And the rebuilt frame still has to obey the look on its own terms. A
+	# reconstruction that moved every outline but kept the palette would pass
+	# the check above and still be wrong, so check the palette too.
+	python3 tools/check_look.py --look "$LOOK" -q /tmp/pf_n1_look.png
+	echo
+	echo "open /tmp/pf_n_norm_diff.png /tmp/pf_n_edge_diff.png /tmp/pf_n_look_diff.png"
+	;;
+horizon)
+	# How much sky a given angle actually puts in the frame.
+	#
+	# With an orthographic camera every ray is parallel, so a shallower angle
+	# frames more sky AND slides the bottom edge of the picture under the
+	# terrain -- the two have to move together, and the angle that fills a
+	# frame with ground is geometry rather than taste. This renders the same
+	# scene at several angles with the target raised to match, so the choice
+	# can be made by eye in one picture instead of four edit-and-rerun cycles.
+	#
+	# What it cannot fix: if the terrain's far edge ends inside the frame it
+	# reads as a cut-off plane rather than a horizon, however much sky is above
+	# it. That is a ridge height in blender/scenes.py, not a camera angle.
+	need_godot
+	scene="${1:-grove}"; shift || true
+	python3 tools/sync_look.py --look "look/$scene.json" >/dev/null
+	shots=""
+	for combo in "${@:-16:3.0 12:4.5 10:5.5 8:6.5}"; do
+		for pair in $combo; do
+			el="${pair%%:*}"; ty="${pair##*:}"
+			out="/tmp/pf_horizon_${el}_${ty}.png"
+			"$GODOT" --path "$PROJECT" -- --scene "$scene" \
+				--elevation "$el" --target-y "$ty" --shot "$out" >/dev/null
+			echo "  elevation ${el}deg, target y ${ty}"
+			shots="$shots $out"
+		done
+	done
+	# shellcheck disable=SC2086
+	python3 tools/sheet.py --out /tmp/pf_horizon.png --zoom 1 --columns 2 $shots
+	echo
+	echo "open /tmp/pf_horizon.png"
+	;;
+newproject)
+	# The acceptance test for the addon, and the one that decides whether it is
+	# an addon at all.
+	#
+	# A brand-new project is built in /tmp from tools/newproject/, the addon
+	# folder is installed into it, and NOTHING else is copied -- no look file,
+	# no palette, no shader, no script. The scene is one PixelStage with two
+	# meshes under it, each carrying a material name and nothing more. If the
+	# frame that comes out obeys the addon's own default look, then starting
+	# the next game costs installing one folder.
+	need_godot
+	dest="${1:-/tmp/pf_newproject}"
+	rm -rf "$dest"
+	mkdir -p "$dest"
+	cp tools/newproject/project.godot tools/newproject/main.tscn tools/newproject/shot.gd "$dest/"
+	mkdir -p "$dest/addons"
+	cp -R "$PROJECT/addons/pixel_forge" "$dest/addons/"
+	echo "installed addons/pixel_forge into $dest and nothing else:"
+	(cd "$dest" && find . -not -path "./addons/*" -not -path "./.godot/*" -type f | sort | sed 's/^/    /')
+	"$GODOT" --headless --path "$dest" --import >/dev/null 2>&1 || true
+	"$GODOT" --path "$dest" -- /tmp/pf_newproject.png
+	echo
+	# Judged against the addon's OWN default look, because that is the only
+	# look this project has -- it never received one.
+	python3 tools/check_look.py \
+		--look "$PROJECT/addons/pixel_forge/defaults/look.json" /tmp/pf_newproject.png
+	;;
+compat)
+	# How far a web export is from the desktop picture, measured rather than
+	# guessed at. Compatibility is the renderer web builds use, and this runs
+	# the SAME scene under both and reports the gap.
+	#
+	# It is expected to FAIL today, and the failure is the point: the shaders
+	# compile and the frame renders, which they did not before the post shader
+	# was split, but the picture is not the same picture. docs/web-export.md
+	# says exactly which parts are solved and which are not.
+	need_godot
+	scene="${1:-grove}"; shift || true
+	python3 tools/sync_look.py --look "look/$scene.json" >/dev/null
+	"$GODOT" --path "$PROJECT" -- --scene "$scene" --shot "$PWD/renders/$scene.png" >/dev/null
+	"$GODOT" --path "$PROJECT" --rendering-method gl_compatibility -- \
+		--scene "$scene" --shot "/tmp/pf_compat_$scene.png" >/dev/null
+	echo
+	echo "-- does each frame obey the look on its own terms --"
+	python3 tools/check_look.py --look "look/$scene.json" -q "renders/$scene.png" || true
+	python3 tools/check_look.py --look "look/$scene.json" -q "/tmp/pf_compat_$scene.png" || true
+	echo
+	python3 tools/imdiff.py --mode colour --label "$scene: Forward+ vs Compatibility" \
+		--a "renders/$scene.png" --b "/tmp/pf_compat_$scene.png" --tol 4 \
+		--out /tmp/pf_compat_diff.png || true
+	python3 tools/sheet.py --out /tmp/pf_compat_sheet.png --zoom 1 --columns 1 \
+		"renders/$scene.png" "/tmp/pf_compat_$scene.png"
+	echo
+	echo "open /tmp/pf_compat_sheet.png -- top Forward+, bottom Compatibility"
 	;;
 oracle)
 	need_godot

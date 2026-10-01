@@ -92,7 +92,12 @@
       "color": "#ffe6c2"
     },
     "_contrast_note": "Ambient energy is the setting that decides whether the look has anything to work with. At 1.0 it lifts every shadow into the same narrow band of lightness, the posterize step then has nothing to separate, and the ramps collapse onto two entries -- which looks like a palette problem and is a LIGHTING problem. The quantizer cannot create contrast the render never had.",
-    "_note": "A 14 degree key is the whole look. A low sun throws long shadows across the field and rakes the grass texture, and raking light is what turns a flat plane into a surface."
+    "_note": "A 14 degree key is the whole look. A low sun throws long shadows across the field and rakes the grass texture, and raking light is what turns a flat plane into a surface.",
+    "sky_gradient": {
+      "top": "#4a6085",
+      "horizon": "#fee2cc",
+      "_note": "A gradient instead of a flat background. horizon matches the old flat `sky` colour, so this only adds what was above it. The post pass quantizes the result like any other opaque pixel, so the gradient arrives as banded sky rather than as a smooth ramp."
+    }
   },
   "materials": "materials.grove.json"
 }

@@ -63,13 +63,20 @@ def hue_shift(lab, cfg):
 def load_look(path):
     with open(path) as f:
         look = json.load(f)
-    pal_ref = look["quantize"]["palette"]
-    pal_path = pal_ref if os.path.isabs(pal_ref) else os.path.join(
-        os.path.dirname(os.path.abspath(path)), pal_ref)
-    with open(pal_path) as f:
-        pal = json.load(f)
+    # A SYNCED look carries its palette inline, because the copy that ships
+    # next to the runtime cannot reach back to the palette file one directory
+    # above the Godot project -- and the addon's default look is a synced one.
+    # Preferring the inlined colours is also the stricter reading: they are
+    # what the shader is actually using.
+    colors = look["quantize"].get("palette_colors")
+    if colors is None:
+        pal_ref = look["quantize"]["palette"]
+        pal_path = pal_ref if os.path.isabs(pal_ref) else os.path.join(
+            os.path.dirname(os.path.abspath(path)), pal_ref)
+        with open(pal_path) as f:
+            colors = json.load(f)["colors"]
     look["_palette"] = [tuple(int(h.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))
-                        for h in pal["colors"]]
+                        for h in colors]
     return look
 
 

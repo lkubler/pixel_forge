@@ -1,7 +1,6 @@
 {
   "name": "default",
   "note": "The one file both halves of the pipeline read. Blender renders to it, Godot lights to it, the checker judges against it. Change the look here and nowhere else.",
-
   "authoring": {
     "tile_px": 32,
     "pixels_per_unit": 32,
@@ -12,7 +11,6 @@
     "_scale_detail_note": "Material `feature` sizes are in TEXELS, so a 3-texel speckle stays a 3-pixel speckle at every scale and therefore describes a SMALLER piece of the world as the scale goes up. That is the behaviour you want from a detail knob -- more pixels buy more detail rather than the same picture bigger. If a material should keep its world size instead, scale its feature by hand.",
     "_note": "pixels_per_unit is the contract with Blender: one Blender unit is one tile. A 3 x 2 unit shed renders to exactly 96 x 64 authoring pixels, and that number is knowable before anything is modelled."
   },
-
   "render": {
     "supersample": 3,
     "filter_size": 0.01,
@@ -21,21 +19,25 @@
     "_filter_note": "Blender's reconstruction filter defaults to 1.5px and is the single biggest reason 3D-to-pixel-art comes out mushy. At 0.01 a sample lands in one pixel and stays there.",
     "_view_note": "AgX and Filmic regrade everything on the way out, so an authored colour is not the colour that reaches the PNG and the palette snap has to guess. Standard keeps what was authored."
   },
-
   "quantize": {
     "palette": "palettes/stylized.json",
     "alpha_threshold": 128,
     "dither": "none",
     "dither_strength": 0.25,
     "posterize_levels": 8,
-    "posterize_range": [0.10, 0.60],
-    "reserved": ["#ff00f7", "#00ffff"],
+    "posterize_range": [
+      0.1,
+      0.6
+    ],
+    "reserved": [
+      "#ff00f7",
+      "#00ffff"
+    ],
     "_reserved_note": "Colours that mean something rather than look like something -- greenhouse_idle already uses magenta for the end a leaf is held by and cyan for the end it stands on. They pass the check untouched and the quantizer never pulls them onto the palette. A sentinel that got snapped to the nearest green would fail silently, which is the worst way for it to fail.",
     "_posterize_note": "Flat shading bands, cut before the palette match. 0 turns it off and gives free nearest-match, which on any smooth surface comes out as speckle.",
     "_range_note": "posterize_range is where the bands are SPENT, and getting it wrong is the difference between cel shading and a flat colour. Measured on the demo: 80% of the frame sits between L 0.42 and 0.53 -- so bands cut across the whole 0..1 range put seven of eight of them where there is no image, and the scene collapsed onto one or two colours. It looked like a palette problem and was an arithmetic one. Measure a frame before choosing these two numbers; tools/levels.py prints them.",
     "_alpha_note": "Binary alpha, always. A soft edge is an off-palette colour that no palette check can catch, because it hides in the coverage rather than the colour."
   },
-
   "stylize": {
     "hue_shift": 0.5,
     "shadow_hue_deg": 278,
@@ -44,7 +46,6 @@
     "_note": "The same rotation the ramps were built with, applied to the RENDER before it is matched. A renderer darkens a colour by multiplying it, so its shadows are the same hue with less of it -- which the eye reads instantly as 'computer'. Rotating shadows toward the sky and lights toward the sun is most of the difference between rendered and painted, and it has to happen on both sides: build ramps that rotate, then aim the frame at them.",
     "_pairing": "shadow_hue_deg and light_hue_deg must match palettes/*.ramps.json, or the frame is aimed at hues the palette does not contain and every pixel lands on the nearest wrong thing."
   },
-
   "atmosphere": {
     "enabled": true,
     "color": "#4a6085",
@@ -53,7 +54,6 @@
     "strength": 0.5,
     "_note": "Distance fades toward the sky colour, in Oklab, before the bands are cut. Cheap -- the depth buffer is already being read for outlines -- and it does more for perceived depth than any amount of extra geometry. start/end are fractions of the rig's depth range."
   },
-
   "outline": {
     "enabled": true,
     "depth_threshold": 0.004,
@@ -61,7 +61,6 @@
     "darken_L": 0.34,
     "_note": "Edges come from the depth and normal passes, found at the FINAL resolution -- an outline found before downsampling is an outline that gets averaged away. darken_L steps down in Oklab lightness and then re-snaps, so an outline is always a colour already in the palette."
   },
-
   "animation": {
     "fps": 12,
     "enabled": true,
@@ -69,15 +68,34 @@
     "_note": "The temporal pixel grid. Everything that moves reads PixelClock instead of delta, so motion happens in 12 visible steps a second rather than 60 invisible ones. This is a bigger stylistic lever than any of the colour work: smooth motion reads as 3D no matter how perfect each individual frame is.",
     "_camera_note": "The CAMERA is deliberately exempt. Scrolling wants to be smooth, and PixelStage already keeps it smooth with the sub-pixel blit offset. Stepped characters against a smoothly scrolling background is what hand-drawn games have always done."
   },
-
   "light": {
-    "key":  { "elevation_deg": 50, "azimuth_deg": -35, "energy": 3.0, "color": "#fff2d8" },
-    "fill": { "elevation_deg": 10, "azimuth_deg": 145, "energy": 0.8, "color": "#8fa8c8" },
+    "key": {
+      "elevation_deg": 50,
+      "azimuth_deg": -35,
+      "energy": 3.0,
+      "color": "#fff2d8"
+    },
+    "fill": {
+      "elevation_deg": 10,
+      "azimuth_deg": 145,
+      "energy": 0.8,
+      "color": "#8fa8c8"
+    },
     "sky": "#262d3f",
     "ambient": "#3a4b55",
-    "ambient_energy": 0.30,
-    "rim": { "elevation_deg": -8, "azimuth_deg": 168, "energy": 1.1, "color": "#bcd9ce" },
+    "ambient_energy": 0.3,
+    "rim": {
+      "elevation_deg": -8,
+      "azimuth_deg": 168,
+      "energy": 1.1,
+      "color": "#bcd9ce"
+    },
     "_contrast_note": "Ambient energy is the setting that decides whether the look has anything to work with. At 1.0 it lifts every shadow into the same narrow band of lightness, the posterize step then has nothing to separate, and the ramps collapse onto two entries -- which looks like a palette problem and is a LIGHTING problem. The quantizer cannot create contrast the render never had.",
-    "_note": "The light rig is part of the brand, not part of the scene. Two games lit by this rig look related even when nothing else about them matches -- which is the whole point of keeping it in the look file rather than in a .blend."
+    "_note": "The light rig is part of the brand, not part of the scene. Two games lit by this rig look related even when nothing else about them matches -- which is the whole point of keeping it in the look file rather than in a .blend.",
+    "sky_gradient": {
+      "top": "#4a6085",
+      "horizon": "#262d3f",
+      "_note": "A gradient instead of a flat background. horizon matches the old flat `sky` colour, so this only adds what was above it. The post pass quantizes the result like any other opaque pixel, so the gradient arrives as banded sky rather than as a smooth ramp."
+    }
   }
 }

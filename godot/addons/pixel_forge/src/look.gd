@@ -1,13 +1,20 @@
 class_name Look
 extends RefCounted
-## Reads look/look.json, the same file tools/ reads.
+## Reads a look file -- the same JSON tools/ reads.
 ##
-## Synced into res://look/ by `./check.sh sync`, never edited here. Two copies
-## of a look that can drift apart is the failure this whole repo exists to
-## stop, so the copy in this folder is generated and the source of truth is
-## one directory up from the Godot project.
+## A project supplies its own at res://look/look.json, put there by
+## `./check.sh sync` and never edited in place: two copies of a look that can
+## drift apart is the failure this whole repo exists to stop, so that copy is
+## generated and the source of truth is one directory up from the Godot
+## project.
+##
+## A project that has not supplied one gets the addon's. That fallback is what
+## makes the addon work in an empty project with no files copied into it, which
+## is the difference between something installable and something to be
+## cannibalised.
 
 const PATH := "res://look/look.json"
+const FALLBACK := "res://addons/pixel_forge/defaults/look.json"
 
 var data: Dictionary
 var palette: Texture2D
@@ -18,13 +25,23 @@ var palette: Texture2D
 var palette_oklab: Texture2D
 var palette_size: int
 
-func _init() -> void:
-	var text := FileAccess.get_file_as_string(PATH)
-	assert(text != "", "no look at %s -- run ./check.sh sync" % PATH)
+## The look this instance actually read, so a caller can say which one it got.
+var source: String
+
+func _init(path: String = "") -> void:
+	source = path if path != "" else resolve(PATH)
+	var text := FileAccess.get_file_as_string(source)
+	assert(text != "", "no look at %s" % source)
 	data = JSON.parse_string(text)
 	palette = _build_palette(data["quantize"]["palette_colors"])
 	palette_oklab = _build_palette_oklab(data["quantize"]["palette_colors"])
 	palette_size = palette.get_width()
+
+static func resolve(path: String) -> String:
+	## The project's file if it has one, the addon's otherwise. Checked with
+	## FileAccess rather than ResourceLoader because a .json in res:// is not a
+	## Resource and ResourceLoader.exists() reports false for one that is there.
+	return path if FileAccess.file_exists(path) else FALLBACK
 
 static func _build_palette(hexes: Array) -> ImageTexture:
 	## The palette as an Nx1 texture, built here rather than imported.

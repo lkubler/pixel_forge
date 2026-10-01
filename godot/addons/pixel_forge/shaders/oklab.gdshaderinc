@@ -1,3 +1,13 @@
+#ifndef PF_OKLAB_INCLUDED
+#define PF_OKLAB_INCLUDED
+
+// Include guard, not `#pragma once`. Godot's shader preprocessor knows
+// exactly one pragma -- disable_preprocessor -- and on any other one it
+// abandons preprocessing for the whole shader without saying so. The error
+// that follows is "Tokenizer: Unknown character '#'" pointing at the first
+// directive in the INCLUDING file, which reads as a syntax error in a file
+// that has nothing wrong with it.
+
 // Oklab, shared by every shader in the look.
 // Same arithmetic as tools/color.py -- if one of them changes, both change,
 // or the runtime stops agreeing with the bake and nobody can tell which is
@@ -54,3 +64,5 @@ vec3 pf_hue_shift(vec3 lab, float shadow_rad, float light_rad, float strength, f
 	c *= boost;
 	return vec3(lab.x, c * cos(h), c * sin(h));
 }
+
+#endif

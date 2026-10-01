@@ -6,6 +6,10 @@
     "tile_px": 32,
     "pixels_per_unit": 32,
     "display_scale": 2,
+    "scale": 1.0,
+    "_scale_note": "How pixely the game is. Multiplies BOTH pixels_per_unit and every rig's frame_px, so the camera still frames exactly the same amount of world -- only the number of pixels describing it changes. Scaling one without the other does something else entirely: ppu alone zooms in, frame_px alone widens the shot.",
+    "_scale_presets": "0.5 chunky (16 px per tile, big readable shapes, little room for detail) -- 1.0 standard (32) -- 2.0 fine (64, closer to modern pixel art, needs more modelling to fill) -- 0.75 and 1.5 both land on whole pixels at the usual frame sizes and are worth trying before committing.",
+    "_scale_detail_note": "Material `feature` sizes are in TEXELS, so a 3-texel speckle stays a 3-pixel speckle at every scale and therefore describes a SMALLER piece of the world as the scale goes up. That is the behaviour you want from a detail knob -- more pixels buy more detail rather than the same picture bigger. If a material should keep its world size instead, scale its feature by hand.",
     "_note": "pixels_per_unit is the contract with Blender: one Blender unit is one tile. A 3 x 2 unit shed renders to exactly 96 x 64 authoring pixels, and that number is knowable before anything is modelled."
   },
 

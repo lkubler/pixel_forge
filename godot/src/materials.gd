@@ -65,7 +65,7 @@ func _build_water(m: ShaderMaterial, d: Dictionary) -> void:
 	for key in ["shallow", "deep", "foam"]:
 		m.set_shader_parameter(key, Look.color_of(String(d.get(key, "#808080"))))
 	for key in ["depth_fade", "foam_depth", "feature", "stretch", "speed",
-			"wrinkle_cut", "alpha_shallow", "alpha_deep"]:
+			"wrinkle_cut", "alpha_shallow", "alpha_deep", "refraction"]:
 		if d.has(key):
 			m.set_shader_parameter(key, float(d[key]))
 	m.set_shader_parameter("texels_per_unit", _tpu)
@@ -79,6 +79,12 @@ func _build_water(m: ShaderMaterial, d: Dictionary) -> void:
 	m.set_shader_parameter("posterize_levels", int(q.get("posterize_levels", 8)))
 	var pr: Array = q.get("posterize_range", [0.0, 1.0])
 	m.set_shader_parameter("posterize_range", Vector2(float(pr[0]), float(pr[1])))
+
+func set_frame(frame: Vector2i) -> void:
+	## The water's refraction offset is in texels and has to become a UV, so
+	## it needs the frame size. It changes with the rig and with the scale.
+	for m in _animated:
+		m.set_shader_parameter("screen_texel", Vector2(1.0 / float(frame.x), 1.0 / float(frame.y)))
 
 func set_time(t: float) -> void:
 	## Pushed from PixelClock, never from TIME. A shader reading TIME animates

@@ -21,6 +21,7 @@
 #   ./check.sh palette ../greenhouse_idle/sprites    # what colours is art made of
 #   ./check.sh reduce 32 <paths>     # ...cut them down to a palette
 #   ./check.sh zoom /tmp/a.png 160 60 100 70         # look at a detail
+#   ./check.sh scales                # the same scene at three pixel densities
 #
 # `debug` is the one to reach for when a frame looks wrong. An outline that
 # does not appear has four possible causes -- no depth, no normals, no mask, or
@@ -154,6 +155,23 @@ reduce)
 		--out "look/palettes/reduced_${n}.json" \
 		--strip "look/palettes/reduced_${n}.png" \
 		--lut "look/palettes/reduced_${n}_lut.png" "$@"
+	;;
+scales)
+	# Same world, same framing, three pixel densities -- cropped to matched
+	# display sizes so the only visible difference is how big a pixel is.
+	need_godot
+	for s in 0.5 1.0 2.0; do
+		"$GODOT" --path "$PROJECT" -- --rig three_quarter --scale "$s" \
+			--shot "/tmp/pf_scale_$s.png"
+	done
+	python3 tools/crop.py --in /tmp/pf_scale_0.5.png --out /tmp/pf_c05.png \
+		--x 110 --y 68 --w 70 --h 30 --zoom 8
+	python3 tools/crop.py --in /tmp/pf_scale_1.0.png --out /tmp/pf_c10.png \
+		--x 220 --y 136 --w 140 --h 60 --zoom 4
+	python3 tools/crop.py --in /tmp/pf_scale_2.0.png --out /tmp/pf_c20.png \
+		--x 440 --y 272 --w 280 --h 120 --zoom 2
+	exec python3 tools/sheet.py --out /tmp/pf_scales.png --zoom 1 --columns 1 \
+		/tmp/pf_c05.png /tmp/pf_c10.png /tmp/pf_c20.png
 	;;
 zoom)
 	src="$1"; shift

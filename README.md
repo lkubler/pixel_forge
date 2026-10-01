@@ -52,7 +52,14 @@ Built after `greenhouse_idle`, where hand-drawn art was the bottleneck.
   any of the colour work.
 - **Water, on both grids.** `pixel_water.gdshader` reads the depth buffer to
   get shallow-to-deep colour and a foam line along every shore for free,
-  ripples in whole texels, and drifts on the stepped clock so it never slides.
+  ripples and refracts in whole texels, and drifts on the stepped clock so it
+  never slides. Authored as a volume, so one material covers the top face a
+  tilted camera looks down on and the vertical cross-section a side-on game
+  cuts through. About 0.56 ms.
+- **One knob for how pixely the game is.** `authoring.scale` multiplies the
+  pixel density and the frame together, so the camera frames the same world
+  and only the number of pixels describing it changes. `./check.sh scales`
+  renders 0.5x, 1x and 2x side by side at matched display size.
 - **A look that outlives the game.** `look/default.json` is not a project
   asset. Two games sharing it look related with no asset in common.
 

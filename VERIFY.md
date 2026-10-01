@@ -26,7 +26,10 @@ Everything below was executed on this machine — Godot 4.7.2, Metal, Forward+.
 | hue shift in both implementations | oracle still agrees at 99.75% with the shift live on both sides |
 | posterize_range | `tools/levels.py` measured the demo at L 0.42–0.53 for 80% of pixels — 8 bands across 0..1 put 7 of them where there was no image |
 | stepped animation clock | `./check.sh anim` — one second of motion gives 60 distinct frames with the clock off, 13 with it on at 12fps |
-| water | renders, ripples on the stepped clock, shallow/deep straight from the depth buffer; 3/3 rigs still pass the look with it in the scene |
+| water | renders on both rigs -- top face under a tilted camera, vertical cross-section side-on, one material; 3/3 rigs pass the look with it in the scene |
+| refraction | the view through the water bends by the ripples, in whole texels, with a depth guard so geometry in FRONT of the water is never smeared into it |
+| water cost | 3.45 ms/frame with it, 2.89 ms without -- about 0.56 ms, at 320x180 |
+| resolution scale | the same scene at 0.5x, 1x and 2x: 240x135, 480x270, 960x540, identical framing |
 | texel-locked triplanar | 4x zoom on the brick/grass boundary: one-pixel mortar lines, no anti-aliasing, hard triplanar transitions, all on-palette |
 | textured scene, whole look | 2.86 ms/frame (350 fps) at 320x180; the look itself 0.72 ms; oracle holds at 99.65% |
 | cost of the stylize stages | 320x180 with everything on: 3.61 ms/frame (277 fps), a whole look of 1.19 ms |
@@ -67,6 +70,12 @@ Two more silent failures on the way, both worth knowing:
 
 Worth recording, because both produced confident, plausible, meaningless
 numbers.
+
+**Wall clock on a busy machine.** The bench measures wall clock, so it
+measures the machine too. One reading came back at 9.97ms against 3.45ms
+moments later -- a 3x "regression" that was entirely another Godot instance
+still shutting down. Distrust any single reading that disagrees with the one
+before it.
 
 **Wall clock with vsync on.** Every configuration came back at 16.670 ms and
 the tool reported that the entire look costs 0.002 ms. That is not a

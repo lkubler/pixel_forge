@@ -1,5 +1,11 @@
 shader_type spatial;
-render_mode blend_mix, unshaded, depth_draw_never, specular_disabled, cull_disabled;
+render_mode blend_mix, unshaded, depth_draw_never, specular_disabled;
+
+// Back faces culled, unlike the surface shader. Water is authored as a VOLUME
+// -- a box whose top face is the waterline and whose sides are the vertical
+// cross-section a side-on game cuts through. With culling disabled a box
+// blends itself twice, once per face, and the far side shows through as a
+// second, darker pass of the same water.
 
 // `unshaded` is not a style choice. This shader computes its own colour
 // completely -- depth tint, foam, ripples -- and snaps the result to the
@@ -44,6 +50,8 @@ uniform float depth_fade = 1.4;
 uniform float foam_depth = 0.22;
 uniform float feature = 5.0;
 uniform float stretch = 3.5;   // how much longer a ripple is than it is wide
+uniform float refraction = 2.0;   // how far the view through the water bends, in TEXELS
+uniform vec2 screen_texel = vec2(0.003125, 0.0055555556);
 uniform float speed = 0.5;
 uniform float wrinkle_cut = 0.63;
 uniform float alpha_shallow : hint_range(0.0, 1.0) = 0.5;
@@ -135,6 +143,24 @@ void fragment() {
 	float shore = 1.0 - smoothstep(0.0, foam_depth, thickness);
 	c = mix(c, foam, max(shore, wrinkle * (0.35 + shore * 0.5)));
 
+	// Refraction: shift where we look through the water, by the ripples
+	// themselves, in WHOLE texels. A sub-texel shift would reintroduce exactly
+	// the sliding the texel lock exists to prevent.
+	//
+	// The guard matters more than the offset. Shifted blindly, the sample can
+	// land on something in FRONT of the water -- the bank, a rock, the sky
+	// above the far shore -- and that geometry gets smeared into the pond,
+	// which reads as a glitch rather than as refraction. Sampling the depth at
+	// the offset point and falling back when it is nearer than the water keeps
+	// the bending to things that are genuinely under it.
+	vec2 bend = floor(vec2((a - 0.5), (b - 0.5)) * refraction) * screen_texel;
+	vec2 look_uv = SCREEN_UV + bend;
+	vec4 bent_view = INV_PROJECTION_MATRIX
+		* vec4(vec3(look_uv * 2.0 - 1.0, texture(scene_depth, look_uv).x), 1.0);
+	if (-(bent_view.z / bent_view.w) < -VERTEX.z) {
+		look_uv = SCREEN_UV;
+	}
+
 	// Blend HERE, against what is behind, and only then snap -- never by
 	// letting the hardware blend an already-snapped colour.
 	//
@@ -144,7 +170,7 @@ void fragment() {
 	// from 3/3 to 0/3 with nothing visibly wrong. Mixing first and quantizing
 	// the result keeps the guarantee, and ALPHA stays at 1.
 	float a_mix = max(mix(alpha_shallow, alpha_deep, d), max(shore, wrinkle * 0.7));
-	vec3 behind_rgb = pf_linear_to_srgb(texture(screen_tex, SCREEN_UV).rgb);
+	vec3 behind_rgb = pf_linear_to_srgb(texture(screen_tex, look_uv).rgb);
 	c = mix(behind_rgb, c, a_mix);
 
 	// The same banding and the same palette the post pass uses, applied here

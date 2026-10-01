@@ -69,8 +69,14 @@ static func _to_linear(c: float) -> float:
 func tile_px() -> int:
 	return int(data["authoring"]["tile_px"])
 
+func scale() -> float:
+	return float(data["authoring"].get("scale", 1.0))
+
 func pixels_per_unit() -> float:
-	return float(data["authoring"]["pixels_per_unit"])
+	## Already scaled. Everything downstream -- the camera, the texel lock, the
+	## position snap -- reads this one number, so changing the scale moves all
+	## of them together or none of them.
+	return float(data["authoring"]["pixels_per_unit"]) * scale()
 
 func quantize() -> Dictionary:
 	return data["quantize"]

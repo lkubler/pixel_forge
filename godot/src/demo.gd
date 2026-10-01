@@ -70,6 +70,17 @@ func _build(rig_name: String) -> void:
 	if args.has("res"):
 		var wh := String(args["res"]).split("x")
 		rig["frame_px"] = [int(wh[0]), int(wh[1])]
+
+	# The scale multiplies the frame as well as the pixel density, so the
+	# camera keeps framing the same amount of world and only the number of
+	# pixels describing it changes. Scale one without the other and you have
+	# zoomed or widened the shot instead of changing how pixely it is.
+	if args.has("scale"):
+		look.data["authoring"]["scale"] = float(args["scale"])
+	var sc := look.scale()
+	if sc != 1.0:
+		rig["frame_px"] = [int(round(float(rig["frame_px"][0]) * sc)),
+						   int(round(float(rig["frame_px"][1]) * sc))]
 	stage = PixelStage.new()
 	stage.subpixel = not args.has("no-subpixel")
 	add_child(stage)
@@ -82,6 +93,7 @@ func _build(rig_name: String) -> void:
 
 	if not args.has("no-post"):
 		stage.attach_post(look)
+	mats.set_frame(stage.frame)
 	if stage.post:
 		stage.post.quantize_enabled = not args.has("raw")
 		stage.post.outlines_enabled = not args.has("no-outlines")
@@ -170,22 +182,39 @@ func _build_scene() -> void:
 	right.size = Vector3(7, 1, 8)
 	_put(right, Vector3(6.5, -0.5, 0), "grass")
 
+	# The pond floor RISES to meet the water at both edges. Without that there
+	# is no shore, only a wall -- and foam is defined as "almost no water
+	# left", so a pond with vertical sides has nowhere to put any. The first
+	# version of this scene had a flat bed between two walls and the foam was
+	# working perfectly and had nothing to appear on.
+	var margin_l := BoxMesh.new()
+	margin_l.size = Vector3(0.7, 1, 8)
+	_put(margin_l, Vector3(-0.65, -0.68, 0), "earth")
+
 	var shelf := BoxMesh.new()
-	shelf.size = Vector3(1.6, 1, 8)
-	_put(shelf, Vector3(-0.2, -1.05, 0), "earth")
+	shelf.size = Vector3(1.0, 1, 8)
+	_put(shelf, Vector3(0.1, -1.0, 0), "earth")
 
 	var bed := BoxMesh.new()
-	bed.size = Vector3(3.0, 1, 8)
-	_put(bed, Vector3(1.5, -1.6, 0), "earth")
+	bed.size = Vector3(1.6, 1, 8)
+	_put(bed, Vector3(1.6, -1.5, 0), "earth")
+
+	var margin_r := BoxMesh.new()
+	margin_r.size = Vector3(0.7, 1, 8)
+	_put(margin_r, Vector3(2.75, -0.70, 0), "earth")
 
 	var under := BoxMesh.new()
 	under.size = Vector3(20, 2, 8)
 	_put(under, Vector3(0, -2.6, 0), "earth")
 
+	# A VOLUME, not a sheet. The top face is the waterline a tilted rig looks
+	# down on; the front face is the cross-section the side-on rig cuts
+	# through. One mesh, one material, both views -- which is what the
+	# triplanar projection was for.
 	var pond := BoxMesh.new()
-	pond.size = Vector3(4.0, 0.06, 8)
+	pond.size = Vector3(4.0, 1.2, 8)
 	if not args.has("no-water"):
-		_put(pond, Vector3(1.0, -0.12, 0), "water")
+		_put(pond, Vector3(1.0, -0.7, 0), "water")
 
 	var step := BoxMesh.new()
 	step.size = Vector3(3, 1, 6)
@@ -362,6 +391,11 @@ func _bench() -> void:
 	if extra > 0:
 		_add_load(extra)
 
+	# This measures WALL CLOCK, so it measures the machine too. A reading taken
+	# while another Godot instance is still shutting down came back at 9.97ms
+	# against 3.45ms moments later -- a 3x "regression" that was another
+	# process. Run it on a quiet machine, and distrust any single reading that
+	# disagrees with the one before it.
 	print("[bench] %dx%d (%d px), %d frames per configuration, %d extra objects"
 		% [stage.frame.x, stage.frame.y, stage.frame.x * stage.frame.y, frames, extra])
 	print("[bench] %-24s %10s %9s" % ["configuration", "ms/frame", "fps"])

@@ -20,6 +20,17 @@
         2.0
       ],
       "default_look": "mare"
+    },
+    "walker": {
+      "asset": "res://assets/walker.glb",
+      "rig": "walker",
+      "target": [
+        0.0,
+        0.9,
+        0.0
+      ],
+      "default_look": "default",
+      "_note": "The character test. Not a showcase -- it is the one asset in the repo with a skeleton and an animation, and it exists to answer whether skinning survives the stepped clock and whether a silhouette reads at 30 pixels."
     }
   }
 }

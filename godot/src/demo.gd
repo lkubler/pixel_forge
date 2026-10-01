@@ -178,6 +178,17 @@ func _load_showcase(name: String) -> void:
 		node.material_override = mats.get_material(mat_name)
 		PixelPost.set_outlined(node, true)
 		assigned += 1
+	# A glTF with a skeleton brings its own AnimationPlayer. Left alone it
+	# advances on delta and the character walks smoothly through a world that
+	# is stepping at 12fps -- so it gets driven by the clock instead.
+	var animator := PixelAnimator._find_player(root)
+	if animator:
+		# Parented under the glTF root, which is where PixelAnimator looks when
+		# it is given no path -- so it finds this player itself on _ready and
+		# there is nothing to wire up by hand.
+		root.add_child(PixelAnimator.new())
+		print("[scene] %s: animated, %d animation(s)"
+			% [name, animator.get_animation_list().size()])
 	print("[scene] %s: %d meshes materialised%s" % [name, assigned,
 		"" if unknown.is_empty() else "  UNKNOWN MATERIALS: " + str(unknown.keys())])
 
@@ -423,6 +434,17 @@ func _settle() -> void:
 		await RenderingServer.frame_post_draw
 
 func _shoot(path: String) -> void:
+	# --at <seconds> winds the clock forward before the shot, so a particular
+	# pose of an animation can be photographed. Without it every shot of a
+	# walking character lands at whatever moment _settle happened to end on,
+	# which makes a contact sheet of a walk cycle impossible to build.
+	if args.has("at"):
+		clock.set_process(false)
+		clock.raw = 0.0
+		clock.index = -1
+		clock.time = 0.0
+		clock.advance(float(args["at"]))
+		_animate()
 	await _settle()
 	var img := stage.shot()
 	img.save_png(path)

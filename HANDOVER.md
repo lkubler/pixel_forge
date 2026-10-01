@@ -193,9 +193,17 @@ build rather than a degradation to apologise for.
   structural question is whether the HUD lives inside the SubViewport
   (quantized, pixel font, authentic) or outside at native resolution (crisp,
   visually detached). Both are defensible; they are not interchangeable.
-- **Characters.** Considered low-risk. The specific things to check are
-  skeletal animation driven by the stepped clock rather than by delta, and
-  silhouette readability at roughly 30px tall.
+- **Characters: now answered, and the answer is yes.** `./check.sh character`
+  builds a rigged humanoid, drives it from the clock and measures it. Skeletal
+  animation steps exactly as static geometry does (13 distinct frames a second
+  at 12fps, against 49 with the clock off) and a 27px silhouette still reads as
+  a walk. What it turned up instead is that a character needs more tonal
+  separation than a landscape: the figure is one flat mass of its material and
+  the light rim is doing all the limb separation. That is art direction, and it
+  is the thing to know before modelling one.
+  The second test is a real character pack -- `PixelAnimator` will drive
+  anything with an AnimationPlayer -- and the thing to watch there is that such
+  a pack arrives with UVs and textures this pipeline ignores by design.
 - **Performance at real scale.** Every number is from small scenes with no
   physics, no scripts and no audio, on one M5. The mask pass renders the scene
   a second time; that is the thing to watch first.
@@ -258,6 +266,8 @@ build rather than a degradation to apologise for.
 ./check.sh horizon grove     # the sky decision, as one picture
 ./check.sh debug ramps       # which ramp each pixel snapped within
 ./check.sh debug edges       # outlines drawn (white) vs skipped (grey)
+./check.sh character         # the rigged walker, stepped and measured
+./check.sh pairing           # does each look aim at colours it HAS
 ```
 
 `VERIFY.md` lists everything that has actually been run, and — more usefully —

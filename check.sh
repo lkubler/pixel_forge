@@ -37,6 +37,9 @@
 #   ./check.sh scales                # the same scene at three pixel densities
 #   ./check.sh view grove            # OPEN a showcase scene in a window that
 #   ./check.sh view mare             #   stays open, under its own look
+#   ./check.sh character             # the one asset with a skeleton: does
+#                                    #   skinning survive the stepped clock,
+#                                    #   and does it read at 26 pixels tall
 #   ./check.sh showcase              # build both Blender scenes, render to
 #                                    #   renders/, and check each against its look
 #
@@ -376,6 +379,57 @@ view)
 	[ -f "look/$scene.json" ] || { echo "no look for scene '$scene'" >&2; exit 1; }
 	python3 tools/sync_look.py --look "look/$scene.json" >/dev/null
 	exec "$GODOT" --path "$PROJECT" -- --scene "$scene" "$@"
+	;;
+character)
+	# The character test, and the only asset in the repo with a skeleton.
+	#
+	# Two questions the handover names and nothing else here can answer. Does
+	# skeletal animation survive being driven by the stepped clock -- or does
+	# the skinning keep moving underneath it and leave the character sliding
+	# through a world that steps? And does a silhouette still read at the size
+	# a game actually draws one?
+	#
+	# Built rather than downloaded. A character pack would be more
+	# representative and is the right SECOND test, but it arrives with UVs,
+	# textures and materials this pipeline does not use, and a thing that looks
+	# wrong for three reasons at once teaches nothing.
+	need_godot
+	[ -x "$BLENDER" ] || { echo "Blender not found at $BLENDER -- set BLENDER=/path/to/blender" >&2; exit 1; }
+	"$BLENDER" --background --python blender/character.py -- \
+		--out godot/assets 2>&1 | grep pixel_forge
+	"$GODOT" --headless --path "$PROJECT" --import >/dev/null 2>&1 || true
+	python3 tools/gltf.py godot/assets/walker.glb
+	echo
+	python3 tools/sync_look.py --look "$LOOK" >/dev/null
+	echo "-- does the animation actually step --"
+	"$GODOT" --path "$PROJECT" -- --anim --scene walker 2>&1 | grep "anim\]"
+	echo
+	echo "-- one walk cycle, at full size and at half --"
+	for i in 0 1 2 3 4 5; do
+		t="$(python3 -c "print(f'{$i/6.0:.4f}')")"
+		"$GODOT" --path "$PROJECT" -- --scene walker --at "$t" \
+			--shot "/tmp/pf_pose_$i.png" >/dev/null
+		"$GODOT" --path "$PROJECT" -- --scene walker --scale 0.5 --at "$t" \
+			--shot "/tmp/pf_sm_$i.png" >/dev/null
+		python3 tools/crop.py --in "/tmp/pf_pose_$i.png" --out "/tmp/pf_poz_$i.png" \
+			--x 140 --y 58 --w 40 --h 64 --zoom 5 >/dev/null
+		python3 tools/crop.py --in "/tmp/pf_sm_$i.png" --out "/tmp/pf_smz_$i.png" \
+			--x 70 --y 29 --w 20 --h 32 --zoom 10 >/dev/null
+	done
+	python3 tools/check_look.py --look "$LOOK" -q /tmp/pf_pose_0.png /tmp/pf_sm_0.png
+	python3 tools/figure.py /tmp/pf_pose_0.png /tmp/pf_sm_0.png
+	python3 tools/sheet.py --out /tmp/pf_walkcycle.png --zoom 1 --columns 6 \
+		/tmp/pf_poz_0.png /tmp/pf_poz_1.png /tmp/pf_poz_2.png \
+		/tmp/pf_poz_3.png /tmp/pf_poz_4.png /tmp/pf_poz_5.png >/dev/null
+	python3 tools/sheet.py --out /tmp/pf_walksmall.png --zoom 1 --columns 6 \
+		/tmp/pf_smz_0.png /tmp/pf_smz_1.png /tmp/pf_smz_2.png \
+		/tmp/pf_smz_3.png /tmp/pf_smz_4.png /tmp/pf_smz_5.png >/dev/null
+	echo
+	if command -v open >/dev/null 2>&1; then
+		open /tmp/pf_walkcycle.png /tmp/pf_walksmall.png
+	else
+		echo "open /tmp/pf_walkcycle.png /tmp/pf_walksmall.png"
+	fi
 	;;
 showcase)
 	# Build both showcase scenes in Blender, render each under its OWN look,

@@ -1,0 +1,14 @@
+{
+  "name": "walker",
+  "note": "Close side-on, for looking at a character. 320x180 at 32 px per unit is 5.6 units of frame height, so a 1.8-unit figure draws 58 pixels -- and at authoring scale 0.5 it draws 29, which is the size the handover asks whether a silhouette survives.",
+  "elevation_deg": 0.0,
+  "azimuth_deg": 0.0,
+  "roll_deg": 0.0,
+  "frame_px": [
+    320,
+    180
+  ],
+  "distance": 10.0,
+  "depth_far": 40.0,
+  "snap": true
+}

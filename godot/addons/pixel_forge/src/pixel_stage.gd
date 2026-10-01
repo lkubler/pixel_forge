@@ -310,7 +310,22 @@ func _place(window: Vector2i) -> void:
 
 func _process(_delta: float) -> void:
 	if display:
+		_follow_window(get_window().size)
 		_place(get_window().size)
+
+func _follow_window(window: Vector2i) -> void:
+	## Recompute the zoom when the window changes size.
+	##
+	## It used to be worked out once, in build(), which meant the blit kept the
+	## size it was born with: go fullscreen and the picture stayed the size it
+	## had been in a 1280x720 window, marooned in the middle of the screen. The
+	## frame is unchanged -- the game still renders at its authoring resolution
+	## -- only how many screen pixels each one of them occupies.
+	var want := maxi(1, mini(window.x / frame.x, window.y / frame.y))
+	if want == zoom:
+		return
+	zoom = want
+	display.size = Vector2(viewport.size) * float(zoom)
 
 func shot() -> Image:
 	## The frame as rendered, margin cropped off -- what the game actually

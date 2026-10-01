@@ -80,12 +80,14 @@ func _build(rig_name: String) -> void:
 	_build_lights()
 	_build_scene()
 
-	stage.attach_post(look)
-	stage.post.quantize_enabled = not args.has("raw")
-	stage.post.outlines_enabled = not args.has("no-outlines")
-	stage.post.debug_mode = int(args.get("debug", 0))
-	stage.post.atmosphere_enabled = not args.has("no-atmosphere")
-	stage.post.push_uniforms()
+	if not args.has("no-post"):
+		stage.attach_post(look)
+	if stage.post:
+		stage.post.quantize_enabled = not args.has("raw")
+		stage.post.outlines_enabled = not args.has("no-outlines")
+		stage.post.debug_mode = int(args.get("debug", 0))
+		stage.post.atmosphere_enabled = not args.has("no-atmosphere")
+		stage.post.push_uniforms()
 
 func _build_lights() -> void:
 	var l: Dictionary = look.light()
@@ -138,6 +140,7 @@ func _animate() -> void:
 	## tool at a controlled rate -- a measurement whose answer depends on how
 	## fast the machine happened to render is a measurement of the machine.
 	var t := PixelClock.now()
+	mats.set_time(t)
 	var ppu := look.pixels_per_unit()
 	var snap: bool = look.data.get("animation", {}).get("snap_positions", true)
 	for m in _movers:
@@ -156,13 +159,33 @@ func _build_scene() -> void:
 	# Every surface here is a primitive plus a material NAME. No UVs, no
 	# textures, no per-object setup -- which is the point being demonstrated
 	# as much as the look is.
-	var ground := BoxMesh.new()
-	ground.size = Vector3(20, 1, 8)
-	_put(ground, Vector3(0, -0.5, 0), "grass")
+	# Two banks with a pond between them. The pond floor is cut in two depths
+	# so the shallow-to-deep ramp has something to ramp ACROSS -- flat water
+	# over a flat floor is one colour, and proves nothing.
+	var left := BoxMesh.new()
+	left.size = Vector3(9, 1, 8)
+	_put(left, Vector3(-5.5, -0.5, 0), "grass")
 
-	var earth := BoxMesh.new()
-	earth.size = Vector3(20, 2, 8)
-	_put(earth, Vector3(0, -2.0, 0), "earth")
+	var right := BoxMesh.new()
+	right.size = Vector3(7, 1, 8)
+	_put(right, Vector3(6.5, -0.5, 0), "grass")
+
+	var shelf := BoxMesh.new()
+	shelf.size = Vector3(1.6, 1, 8)
+	_put(shelf, Vector3(-0.2, -1.05, 0), "earth")
+
+	var bed := BoxMesh.new()
+	bed.size = Vector3(3.0, 1, 8)
+	_put(bed, Vector3(1.5, -1.6, 0), "earth")
+
+	var under := BoxMesh.new()
+	under.size = Vector3(20, 2, 8)
+	_put(under, Vector3(0, -2.6, 0), "earth")
+
+	var pond := BoxMesh.new()
+	pond.size = Vector3(4.0, 0.06, 8)
+	if not args.has("no-water"):
+		_put(pond, Vector3(1.0, -0.12, 0), "water")
 
 	var step := BoxMesh.new()
 	step.size = Vector3(3, 1, 6)
@@ -294,6 +317,9 @@ func _args() -> Dictionary:
 # --- the tools -------------------------------------------------------------
 
 func _settle() -> void:
+	# Screenshots do not run _process, so without this the water sits at t=0
+	# in every picture -- which looks like the animation not working at all.
+	_animate()
 	# The mask SubViewport and the shadow atlas are both a frame behind on the
 	# first draw, so a shot taken immediately catches the scene without its own
 	# outlines and looks exactly like a mask bug.

@@ -50,6 +50,9 @@ Built after `greenhouse_idle`, where hand-drawn art was the bottleneck.
   **13** with it on. Smooth motion reads as three-dimensional however good the
   individual frames are, and this is probably a bigger stylistic lever than
   any of the colour work.
+- **Water, on both grids.** `pixel_water.gdshader` reads the depth buffer to
+  get shallow-to-deep colour and a foam line along every shore for free,
+  ripples in whole texels, and drifts on the stepped clock so it never slides.
 - **A look that outlives the game.** `look/default.json` is not a project
   asset. Two games sharing it look related with no asset in common.
 
@@ -139,6 +142,7 @@ is the only thing standing between you and finding out months later.
 | `godot/` | the Godot 4 project: shaders, runtime scripts, demo scene |
 | `godot/shaders/pixel_post.gdshader` | the look, applied to the frame |
 | `godot/shaders/pixel_surface.gdshader` | texel-locked triplanar surface patterns |
+| `godot/shaders/pixel_water.gdshader` | depth-aware water that quantizes itself |
 | `look/materials.json` | the material library. Per-game data |
 | `look/palettes/*.ramps.json` | the ramp definitions. Per-game art direction |
 | `godot/src/pixel_post.gd` | the full-screen quad and the outline mask pass |

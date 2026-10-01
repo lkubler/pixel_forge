@@ -1,5 +1,14 @@
 shader_type spatial;
-render_mode unshaded, depth_draw_never, depth_test_disabled, cull_disabled, fog_disabled;
+render_mode blend_mix, unshaded, depth_draw_never, depth_test_disabled, cull_disabled, fog_disabled;
+
+// Writing ALPHA at the end is what classifies this as TRANSPARENT, and that
+// classification is load-bearing. Left opaque, the quad renders in the opaque
+// pass and every transparent surface in the scene disappears -- not drawn
+// over, gone, with no error anywhere. Godot copies the screen just before
+// drawing whatever asked for the copy, so an opaque quad is handed a frame
+// that predates the transparent pass and then presents it as the final image.
+// Transparent, with render_priority pinned to the maximum, it sorts after the
+// water and the copy contains it.
 
 // The whole look, applied once to the composited frame.
 //
@@ -166,4 +175,5 @@ void fragment() {
 	}
 
 	ALBEDO = pf_srgb_to_linear(srgb);
+	ALPHA = 1.0;
 }

@@ -131,8 +131,12 @@ oracle)
 	# reference is handed a finished colour frame with no depth in it. What
 	# this check is for is the COLOUR pipeline -- hue shift, banding, snap --
 	# which is where three separate implementations could drift apart.
-	"$GODOT" --path "$PROJECT" -- --shot /tmp/pf_lit.png --debug 5 --no-atmosphere >/dev/null
-	"$GODOT" --path "$PROJECT" -- --shot /tmp/pf_gpu.png --no-outlines --no-atmosphere >/dev/null
+	# Water out of the scene as well. It quantizes itself inside its own
+	# shader and the python reference models no such surface, so leaving it in
+	# compares the colour pipeline against something that was never run
+	# through the colour pipeline.
+	"$GODOT" --path "$PROJECT" -- --shot /tmp/pf_lit.png --debug 5 --no-atmosphere --no-water >/dev/null
+	"$GODOT" --path "$PROJECT" -- --shot /tmp/pf_gpu.png --no-outlines --no-atmosphere --no-water >/dev/null
 	exec python3 tools/oracle.py --look "$LOOK" --lit /tmp/pf_lit.png --gpu /tmp/pf_gpu.png
 	;;
 look)

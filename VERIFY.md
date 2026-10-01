@@ -26,12 +26,42 @@ Everything below was executed on this machine — Godot 4.7.2, Metal, Forward+.
 | hue shift in both implementations | oracle still agrees at 99.75% with the shift live on both sides |
 | posterize_range | `tools/levels.py` measured the demo at L 0.42–0.53 for 80% of pixels — 8 bands across 0..1 put 7 of them where there was no image |
 | stepped animation clock | `./check.sh anim` — one second of motion gives 60 distinct frames with the clock off, 13 with it on at 12fps |
+| water | renders, ripples on the stepped clock, shallow/deep straight from the depth buffer; 3/3 rigs still pass the look with it in the scene |
 | texel-locked triplanar | 4x zoom on the brick/grass boundary: one-pixel mortar lines, no anti-aliasing, hard triplanar transitions, all on-palette |
 | textured scene, whole look | 2.86 ms/frame (350 fps) at 320x180; the look itself 0.72 ms; oracle holds at 99.65% |
 | cost of the stylize stages | 320x180 with everything on: 3.61 ms/frame (277 fps), a whole look of 1.19 ms |
 
 `./check.sh selftest` needs no GPU, no Godot and no network. `./check.sh
 oracle` needs Godot and is the one that matters most.
+
+## Transparency, and what it cost to find out
+
+Adding water surfaced a constraint in the post-process design that nothing
+before it had touched, and it took six isolation runs to pin down because
+every failure was silent.
+
+**Godot copies the screen once, after the opaque pass and before the
+transparent one.** The post quad therefore can never see a transparent
+surface -- and sorted last, it covers the screen with a copy taken before that
+surface existed, so every transparent object in the scene disappears. Not
+drawn over: gone, no error, no warning.
+
+The fix is to sort the quad FIRST among transparents, which is the opposite of
+the obvious choice. It finishes the opaque frame and gets out of the way;
+transparent surfaces then draw on top and carry the palette themselves.
+
+Two more silent failures on the way, both worth knowing:
+
+- **A `hint_depth_texture` sampler in an OPAQUE material makes the object
+  vanish.** No error. Water has to be transparent for its depth read to work
+  at all, which is not a stylistic choice.
+- **Alpha blending breaks the palette guarantee.** The average of two palette
+  entries is not a palette entry, so hardware-blended water put 137
+  off-palette colours into the frame and took the look check from 3/3 to 0/3
+  with nothing visibly wrong. The water now samples what is behind it, mixes
+  in the shader, and snaps the result, with ALPHA pinned at 1.
+- **And it must be `unshaded`.** It computes and snaps its own colour; letting
+  the lighting multiply that afterwards lands every entry a hair off-palette.
 
 ## Two measurements that were wrong before they were right
 

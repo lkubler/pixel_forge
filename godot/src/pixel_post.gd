@@ -61,6 +61,20 @@ func _build_quad() -> void:
 	_mat.set_shader_parameter("palette_tex", _look.palette)
 	_mat.set_shader_parameter("palette_oklab_tex", _look.palette_oklab)
 	_mat.set_shader_parameter("mask_tex", _mask_viewport.get_texture())
+	# Drawn FIRST among transparent surfaces, which is the opposite of the
+	# obvious choice and the only one that works.
+	#
+	# Godot copies the screen once, after the opaque pass and before the
+	# transparent one. The quad can therefore never see transparent geometry
+	# however it is sorted -- and sorted last it covers the screen with a copy
+	# taken before that geometry existed, so every transparent surface in the
+	# scene silently disappears. Not drawn over: gone, with no error anywhere.
+	#
+	# Sorted first instead, the quad quantizes the opaque scene and then gets
+	# out of the way. Transparent surfaces draw on top of a finished frame and
+	# quantize themselves -- see pixel_water.gdshader, which carries the same
+	# palette. One scene render, and transparency works.
+	_mat.render_priority = -128
 
 	var mi := MeshInstance3D.new()
 	mi.mesh = quad

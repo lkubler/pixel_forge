@@ -70,17 +70,24 @@ quickly; what is missing is everything around it.
 
 ## Phase 4 — water
 
-Wanted: movement, wrinkles. The approach that fits this pipeline:
+Done: texel-locked ripples cut by a threshold, two drifting layers, shoreline
+foam and shallow-to-deep colour from the depth buffer, drifting on the stepped
+clock, quantized in its own shader.
 
-- [ ] A plane with a surface shader using the same texel lock, so the ripples
-      are made of whole pixels and do not crawl
-- [ ] Two scrolling noise layers at different speeds and thresholds, cut into
-      hard bands rather than blended -- the light "wrinkles" on pixel-art
-      water are a threshold, not a gradient
-- [ ] Shoreline foam from the depth buffer: where the water plane and the
-      geometry behind it are close in depth, a light band. This is the same
-      depth read the outline pass already does
-- [ ] Refraction by offsetting the screen-texture sample below the water line
+Still open:
+
+- [ ] **Refraction.** The shader already samples what is behind it; offsetting
+      that sample by the ripple pattern is a few lines and was left out to
+      keep the first version legible
+- [ ] **Per-entity smooth motion.** Deliberately breaking the stepped clock
+      for some things -- a smoothly gliding entity against stepped scenery --
+      as a styling choice rather than a bug. `PixelClock.raw` is already there
+      next to `now()`, so an entity opts out by reading the other one
+- [ ] **A vertical water face for the side-on rig.** The shader is triplanar
+      so it already works on one; the demo pond is horizontal and the Noita
+      case has never been looked at
+- [ ] Reflection, which is a second camera and a flipped frustum, and may not
+      be worth it at this resolution
 - [x] **Temporal quantisation.** Done -- `PixelClock`, `animation.fps` in the
       look file, measured by `./check.sh anim`. Water inherits it for free
 - [ ] **Expose the stepped clock to shaders.** `PixelClock.now()` is available

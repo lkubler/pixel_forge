@@ -98,6 +98,56 @@ Do not paint it, do not vertex-colour it, do not pick colours per object. Name
 a material and the look decides what that means — which is what lets the same
 model work in two games with different palettes.
 
+#### What "split the mesh" actually means
+
+One Blender **object** becomes one glTF node, becomes one `MeshInstance3D`,
+takes exactly **one material**. The material is named in the object's own name,
+after a double underscore.
+
+So a model is not a mesh — it is a group of objects, one per colour. A tree in
+`grove` is four of them:
+
+```
+oak_trunk__bark
+oak_canopy0__foliage
+oak_canopy1__foliage
+oak_canopy2__foliage
+```
+
+Export them together, and the Godot side splits each name on the `__` and looks
+the second half up in the material library.
+
+**Blender material slots do not work.** The exporter is run with
+`export_materials="NONE"`, and the runtime assigns with `material_override`,
+which replaces every surface on a mesh at once. Two slots on one object get you
+one material, silently. Colour regions have to be separate objects.
+
+#### Objects with lots of colours: buttons, panels, furniture
+
+Three strategies, and the right one is decided by **how big the colour region
+is on screen**, not by how it was modelled.
+
+| the region is | do this |
+|---|---|
+| its own shape, ~4px or more | a separate object with its own material |
+| several small marks on one flat face | one quad with a motif texture |
+| under ~2px | leave it out |
+
+A chair with wooden legs and a fabric seat is **two objects** —
+`chair_frame__wood` and `chair_seat__cloth`. A table with a metal base and a
+timber top is two. That is the common case and it is as simple as it sounds.
+
+A control panel with eight buttons and a readout is **not** ten objects. At 32
+pixels per unit those buttons are one or two pixels each; modelling them buys
+geometry nobody can see and ten draw calls. Make the panel face a quad with an
+authored texture instead — that is exactly the motif case, and it is what the
+KayKit packs do for every panel line, stripe and warning light they have.
+
+The decision is the same one as everywhere else in this document: **does it
+change the silhouette?** A handle that sticks out is an object. A painted
+stripe is a texture. A button flush with a panel is a texture. A button that
+protrudes far enough to break the outline is an object again.
+
 ### 4. Let the material do the surface
 
 Brick courses, plank seams, gravel, weave, panel lines: all of these are a

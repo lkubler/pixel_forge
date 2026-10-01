@@ -111,6 +111,14 @@ shaders/oklab.gdshaderinc           the colour space everything measures in
 defaults/                  look, materials and rigs, so an empty project works
 ```
 
+## Making art for it
+
+`docs/modelling.md` is the short answer: model the shape, name a material,
+stop. The long answer is mostly about knowing when to stop — the silhouette is
+what reads at these sizes, two pixels is the smallest detail worth modelling,
+surface texture belongs to the material rather than the geometry, and an
+authored image is only for a motif that has to be drawn rather than generated.
+
 ## Two things to read before changing a shader
 
 - `docs/transparency.md` — the post quad cannot see a transparent surface, so

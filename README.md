@@ -250,6 +250,7 @@ is the only thing standing between you and finding out months later.
 | `godot/src/demo.gd` | the measurement harness. Not part of the addon |
 | `look/materials.json` | the material library. Per-game data |
 | `look/palettes/*.ramps.json` | the ramp definitions. Per-game art direction |
+| `docs/modelling.md` | how to model for this, for somebody who would rather not be modelling |
 | `docs/transparency.md` | the four rules every transparent surface has to follow |
 | `docs/web-export.md` | what Compatibility can and cannot do, measured |
 | `tools/*.py` | the reference chain and the checkers. Stdlib only, no pip |

@@ -293,6 +293,8 @@ build rather than a degradation to apologise for.
 ./check.sh texture          # the authored-image path still reaches the frame
 ```
 
+`docs/modelling.md` is what to read before making any art for this.
+
 `VERIFY.md` lists everything that has actually been run, and — more usefully —
 the measurements that were wrong before they were right, and the scene bugs
 that were never in a shader.

@@ -54,13 +54,21 @@ def main():
     with open(pal_path) as f:
         look["quantize"]["palette_colors"] = json.load(f)["colors"]
 
-    mats = os.path.join(os.path.dirname(os.path.abspath(args.look)), "materials.json")
+    # A look may name its own material library. The names in it mean different
+    # colours under a different palette, so the library belongs to the look
+    # rather than to the project.
+    mats = os.path.join(os.path.dirname(os.path.abspath(args.look)),
+                        look.get("materials", "materials.json"))
     if os.path.exists(mats):
         shutil.copyfile(mats, os.path.join(dest, "materials.json"))
         with open(mats) as f:
             print("mats   -> %s (%d materials)"
                   % (os.path.relpath(os.path.join(dest, "materials.json"), ROOT),
                      len(json.load(f)["materials"])))
+
+    sc = os.path.join(os.path.dirname(os.path.abspath(args.look)), "scenes.json")
+    if os.path.exists(sc):
+        shutil.copyfile(sc, os.path.join(dest, "scenes.json"))
 
     with open(os.path.join(dest, "look.json"), "w") as f:
         json.dump(look, f, indent=2)

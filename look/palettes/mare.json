@@ -1,0 +1,72 @@
+{
+  "name": "mare",
+  "colors": [
+    "#010003",
+    "#0a051b",
+    "#111931",
+    "#213038",
+    "#130f1a",
+    "#372e44",
+    "#5e516f",
+    "#777f99",
+    "#9eadb7",
+    "#060410",
+    "#201d3e",
+    "#334465",
+    "#566d77",
+    "#27436b",
+    "#008ab1",
+    "#00cdd1",
+    "#b1fffe",
+    "#5e2b30",
+    "#b1433d",
+    "#eb7e54",
+    "#fccda6",
+    "#1e1f26",
+    "#434956",
+    "#6a7989",
+    "#9bacb6",
+    "#d5e0e4",
+    "#000001",
+    "#000306"
+  ],
+  "ramps": [
+    {
+      "name": "space",
+      "start": 0,
+      "count": 4
+    },
+    {
+      "name": "regolith",
+      "start": 4,
+      "count": 5
+    },
+    {
+      "name": "rock",
+      "start": 9,
+      "count": 4
+    },
+    {
+      "name": "ore",
+      "start": 13,
+      "count": 4
+    },
+    {
+      "name": "ember",
+      "start": 17,
+      "count": 4
+    },
+    {
+      "name": "hull",
+      "start": 21,
+      "count": 5
+    },
+    {
+      "name": "ink",
+      "start": 26,
+      "count": 2
+    }
+  ],
+  "shadow_hue_deg": 298.0,
+  "light_hue_deg": 192.0
+}

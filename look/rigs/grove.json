@@ -1,0 +1,15 @@
+{
+  "name": "grove",
+  "note": "22 degrees. Shallower framed more sky but put the bottom of the frame BELOW the ground -- with an orthographic camera every ray is parallel, so a low angle means the lower edge of the picture simply passes under the terrain and shows background. The angle that fills the frame with ground is not a taste decision, it is geometry.",
+  "elevation_deg": 16.0,
+  "azimuth_deg": 0.0,
+  "roll_deg": 0.0,
+  "frame_px": [
+    640,
+    360
+  ],
+  "distance": 38.0,
+  "depth_far": 90.0,
+  "snap": true,
+  "_convention": "Godot: elevation is pitch DOWN toward the scene, azimuth is yaw."
+}

@@ -1,0 +1,91 @@
+{
+  "name": "grove",
+  "_note": "Golden hour on a lake. Built on one complementary pair -- warm gold against cool teal -- because a palette with an argument in it reads as designed, and a palette of pleasant greens reads as a screenshot. Everything warm is lit, everything cool is in shade or in water.",
+  "shadow_hue_deg": 262,
+  "light_hue_deg": 72,
+  "hue_shift": 0.55,
+  "ramps": [
+    {
+      "name": "sky",
+      "hue_deg": 44,
+      "chroma": 0.095,
+      "L": [
+        0.46,
+        0.93
+      ],
+      "steps": 4
+    },
+    {
+      "name": "dusk",
+      "hue_deg": 268,
+      "chroma": 0.075,
+      "L": [
+        0.22,
+        0.58
+      ],
+      "steps": 3
+    },
+    {
+      "name": "wheat",
+      "hue_deg": 88,
+      "chroma": 0.145,
+      "L": [
+        0.34,
+        0.9
+      ],
+      "steps": 5
+    },
+    {
+      "name": "foliage",
+      "hue_deg": 138,
+      "chroma": 0.115,
+      "L": [
+        0.16,
+        0.72
+      ],
+      "steps": 5
+    },
+    {
+      "name": "bark",
+      "hue_deg": 52,
+      "chroma": 0.085,
+      "L": [
+        0.14,
+        0.6
+      ],
+      "steps": 4
+    },
+    {
+      "name": "water",
+      "hue_deg": 196,
+      "chroma": 0.115,
+      "L": [
+        0.2,
+        0.78
+      ],
+      "steps": 5,
+      "hue_shift": 0.3,
+      "_note": "Only partly rotated. A lake lit at golden hour does take the warm light, but pull its highlight all the way to yellow and the complementary pair the whole palette is built on collapses."
+    },
+    {
+      "name": "stone",
+      "hue_deg": 258,
+      "chroma": 0.028,
+      "L": [
+        0.26,
+        0.82
+      ],
+      "steps": 4
+    },
+    {
+      "name": "ink",
+      "hue_deg": 272,
+      "chroma": 0.06,
+      "L": [
+        0.05,
+        0.11
+      ],
+      "steps": 2
+    }
+  ]
+}

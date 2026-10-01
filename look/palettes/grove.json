@@ -1,0 +1,81 @@
+{
+  "name": "grove",
+  "colors": [
+    "#655065",
+    "#b27072",
+    "#e2a686",
+    "#fee2cc",
+    "#131a2a",
+    "#364670",
+    "#8c727a",
+    "#00433b",
+    "#3e6c23",
+    "#aa7f00",
+    "#d4aa55",
+    "#f6daae",
+    "#001318",
+    "#003b29",
+    "#2f611a",
+    "#738241",
+    "#aba681",
+    "#110411",
+    "#4b1a19",
+    "#744929",
+    "#917c69",
+    "#001b25",
+    "#004550",
+    "#007376",
+    "#429d8a",
+    "#9cc2ab",
+    "#20242a",
+    "#4c5562",
+    "#898899",
+    "#cbc1c5",
+    "#000003",
+    "#0b0204"
+  ],
+  "ramps": [
+    {
+      "name": "sky",
+      "start": 0,
+      "count": 4
+    },
+    {
+      "name": "dusk",
+      "start": 4,
+      "count": 3
+    },
+    {
+      "name": "wheat",
+      "start": 7,
+      "count": 5
+    },
+    {
+      "name": "foliage",
+      "start": 12,
+      "count": 5
+    },
+    {
+      "name": "bark",
+      "start": 17,
+      "count": 4
+    },
+    {
+      "name": "water",
+      "start": 21,
+      "count": 5
+    },
+    {
+      "name": "stone",
+      "start": 26,
+      "count": 4
+    },
+    {
+      "name": "ink",
+      "start": 30,
+      "count": 2
+    }
+  ],
+  "shadow_hue_deg": 262.0,
+  "light_hue_deg": 72.0
+}

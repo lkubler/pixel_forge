@@ -1,0 +1,81 @@
+{
+  "name": "mare",
+  "_note": "A cold body lit by a cold star. The shadow and light hues are BOTH cool -- violet down, cyan up -- which is what makes it read as not-Earth before a single object is recognised. The only warm thing in the whole palette is the rocket, so the eye goes there and stays.",
+  "shadow_hue_deg": 298,
+  "light_hue_deg": 192,
+  "hue_shift": 0.6,
+  "ramps": [
+    {
+      "name": "space",
+      "hue_deg": 288,
+      "chroma": 0.055,
+      "L": [
+        0.06,
+        0.3
+      ],
+      "steps": 4
+    },
+    {
+      "name": "regolith",
+      "hue_deg": 304,
+      "chroma": 0.05,
+      "L": [
+        0.18,
+        0.74
+      ],
+      "steps": 5
+    },
+    {
+      "name": "rock",
+      "hue_deg": 282,
+      "chroma": 0.07,
+      "L": [
+        0.12,
+        0.52
+      ],
+      "steps": 4
+    },
+    {
+      "name": "ore",
+      "hue_deg": 198,
+      "chroma": 0.17,
+      "L": [
+        0.38,
+        0.95
+      ],
+      "steps": 4
+    },
+    {
+      "name": "ember",
+      "hue_deg": 32,
+      "chroma": 0.165,
+      "L": [
+        0.36,
+        0.88
+      ],
+      "steps": 4,
+      "hue_shift": 0.18,
+      "_note": "Resists the global rotation. It is the only warm thing on this moon and the only thing the eye should land on; letting the cyan key hue pull its highlight would make it one more cold object."
+    },
+    {
+      "name": "hull",
+      "hue_deg": 250,
+      "chroma": 0.03,
+      "L": [
+        0.24,
+        0.9
+      ],
+      "steps": 5
+    },
+    {
+      "name": "ink",
+      "hue_deg": 290,
+      "chroma": 0.045,
+      "L": [
+        0.03,
+        0.09
+      ],
+      "steps": 2
+    }
+  ]
+}

@@ -26,6 +26,8 @@ Everything below was executed on this machine — Godot 4.7.2, Metal, Forward+.
 | hue shift in both implementations | oracle still agrees at 99.75% with the shift live on both sides |
 | posterize_range | `tools/levels.py` measured the demo at L 0.42–0.53 for 80% of pixels — 8 bands across 0..1 put 7 of them where there was no image |
 | stepped animation clock | `./check.sh anim` — one second of motion gives 60 distinct frames with the clock off, 13 with it on at 12fps |
+| the whole asset path | Blender 5.2 builds both showcase scenes, exports glTF, Godot loads them and materialises 69 and 50 meshes by name |
+| both showcase looks | grove passes its own 32-colour palette, mare passes its own 28-colour one, from the same code |
 | water | renders on both rigs -- top face under a tilted camera, vertical cross-section side-on, one material; 3/3 rigs pass the look with it in the scene |
 | refraction | the view through the water bends by the ripples, in whole texels, with a depth guard so geometry in FRONT of the water is never smeared into it |
 | water cost | 3.45 ms/frame with it, 2.89 ms without -- about 0.56 ms, at 320x180 |
@@ -110,6 +112,28 @@ drift left for the grid to absorb. It is kept because it costs nothing and
 makes a *static* object's silhouette land predictably, but the honest reading
 is that the clock is doing essentially all of the work here.
 
+## Four scene bugs worth remembering
+
+All four cost a render each and none of them was in the shader.
+
+- **A square lake over a round basin floods the field.** Its corners sat above
+  the surrounding ground, so water covered the wheat halfway to the horizon.
+- **Atmosphere start/end are fractions of the rig's depth_far, not world
+  units.** Tuned for a 15-unit room they put the far field 62% of the way to
+  the haze colour at 30 units out, and gold wheat turned teal — which read as
+  a lake in the wrong place rather than as haze.
+- **A terrain grid has no underside.** Any ray starting below it sees straight
+  through to the background, which drew a band of raw sky along the bottom of
+  the frame.
+- **And the slab that fixes that must sit below the DEEPEST point**, not below
+  the average one. Stopped at -0.6 it filled a lake bed at -3.7, and the water
+  rendered as solid rock with nothing wrong with the water at all.
+
+With an orthographic camera the frame is a parallel slab, so a shallow angle
+slides the bottom edge under the terrain. Lowering the angle for more sky
+means raising the target to compensate — the angle that fills a frame with
+ground is geometry, not taste.
+
 ## Not verified
 
 - **Whether 12fps is the right number.** It is a defensible default and it has
@@ -123,6 +147,12 @@ is that the clock is doing essentially all of the work here.
   changes on every quarter-pixel step, which is the mechanism. Whether it
   *looks* smooth to a person at speed is not something a pixel diff can answer
   and has not been judged by eye at play speed.
+- **Whether these are good.** They are a first art pass that reads clearly and
+  proves the pipeline; they are not finished wallpapers. The wheat still reads
+  as texture rather than as a crop, the rocket's fins are flat cards, neither
+  scene has sky above its horizon, and nothing has been composed by somebody
+  with an eye. That work is art direction and belongs to the person whose
+  brand it is.
 - **Anything at scale.** The demo is six primitives plus a synthetic load of
   identical boxes. No textured models, no transparency, no particles, no
   animated characters, no real level.

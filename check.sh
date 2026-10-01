@@ -22,6 +22,10 @@
 #   ./check.sh reduce 32 <paths>     # ...cut them down to a palette
 #   ./check.sh zoom /tmp/a.png 160 60 100 70         # look at a detail
 #   ./check.sh scales                # the same scene at three pixel densities
+#   ./check.sh showcase              # build both Blender scenes and render them
+#
+# BLENDER=/path/to/blender if it is not in /Applications. LOOK=look/grove.json
+# picks a different look for any of the other commands.
 #
 # `debug` is the one to reach for when a frame looks wrong. An outline that
 # does not appear has four possible causes -- no depth, no normals, no mask, or
@@ -155,6 +159,26 @@ reduce)
 		--out "look/palettes/reduced_${n}.json" \
 		--strip "look/palettes/reduced_${n}.png" \
 		--lut "look/palettes/reduced_${n}_lut.png" "$@"
+	;;
+showcase)
+	# Build both showcase scenes in Blender, render each under its OWN look,
+	# and check each against the palette it was authored for.
+	need_godot
+	[ -x "$BLENDER" ] || { echo "Blender not found at $BLENDER -- set BLENDER=/path/to/blender" >&2; exit 1; }
+	for s in grove mare; do
+		"$BLENDER" --background --python blender/make_scene.py -- \
+			--scene "$s" --out godot/assets 2>&1 | grep pixel_forge
+	done
+	"$GODOT" --headless --path "$PROJECT" --import >/dev/null 2>&1 || true
+	for s in grove mare; do
+		python3 tools/sync_look.py --look "look/$s.json" >/dev/null
+		"$GODOT" --path "$PROJECT" -- --scene "$s" --shot "/tmp/pf_$s.png"
+		python3 tools/check_look.py --look "look/$s.json" -q "/tmp/pf_$s.png"
+	done
+	python3 tools/sheet.py --out /tmp/pf_showcase.png --zoom 1 --columns 1 \
+		/tmp/pf_grove.png /tmp/pf_mare.png
+	echo
+	echo "open /tmp/pf_showcase.png"
 	;;
 scales)
 	# Same world, same framing, three pixel densities -- cropped to matched

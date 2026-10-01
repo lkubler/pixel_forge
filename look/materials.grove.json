@@ -1,0 +1,53 @@
+{
+  "_note": "Grove's surfaces, coloured from palettes/grove.json. A material library belongs to a look, not to the engine -- these names mean something different under a different palette, which is the point.",
+  "materials": {
+    "wheat": {
+      "pattern": 1,
+      "feature": 9.0,
+      "contrast": 0.085,
+      "albedo": "#aa7f00",
+      "tint": "#d4aa55",
+      "tint_mix": 0.3
+    },
+    "foliage": {
+      "pattern": 1,
+      "feature": 5.0,
+      "contrast": 0.11,
+      "albedo": "#2f611a",
+      "tint": "#738241",
+      "tint_mix": 0.4
+    },
+    "bark": {
+      "pattern": 4,
+      "feature": 2.5,
+      "contrast": 0.17,
+      "albedo": "#744929",
+      "tint": "#4b1a19",
+      "tint_mix": 0.35
+    },
+    "stone": {
+      "pattern": 1,
+      "feature": 5.0,
+      "contrast": 0.11,
+      "albedo": "#4c5562",
+      "tint": "#898899",
+      "tint_mix": 0.4
+    },
+    "water": {
+      "shader": "water",
+      "shallow": "#429d8a",
+      "deep": "#004550",
+      "foam": "#9cc2ab",
+      "depth_fade": 3.2,
+      "foam_depth": 1.3,
+      "feature": 2.5,
+      "stretch": 9.0,
+      "speed": 0.35,
+      "wrinkle_cut": 0.64,
+      "refraction": 2.0,
+      "alpha_shallow": 0.38,
+      "alpha_deep": 0.84
+    }
+  },
+  "_feature_note": "At 20 pixels per unit a feature of 2 is a 2-pixel speckle over a 40-unit field, which reads as noise rather than as wheat. Features are in texels, so they do not scale with the scene -- a landscape wants larger numbers than a room."
+}

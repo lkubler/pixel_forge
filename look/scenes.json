@@ -1,0 +1,25 @@
+{
+  "_note": "Which asset, which rig, where the camera looks. One entry per showcase scene.",
+  "scenes": {
+    "grove": {
+      "asset": "res://assets/grove.glb",
+      "rig": "grove",
+      "target": [
+        2.0,
+        3.0,
+        1.0
+      ],
+      "default_look": "grove"
+    },
+    "mare": {
+      "asset": "res://assets/mare.glb",
+      "rig": "mare",
+      "target": [
+        0.5,
+        4.0,
+        2.0
+      ],
+      "default_look": "mare"
+    }
+  }
+}

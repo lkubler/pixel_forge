@@ -66,6 +66,11 @@ func _build(rig_name: String) -> void:
 		# stages at once and the new one appears to flicker.
 		remove_child(stage)
 		stage.queue_free()
+	# A showcase scene names its own rig and its own camera framing, so the
+	# rig argument is only consulted when there is no scene.
+	if args.has("scene"):
+		var sc_def := _scene_def(String(args["scene"]))
+		rig_name = String(sc_def.get("rig", rig_name))
 	var rig := load_rig(rig_name)
 	if args.has("res"):
 		var wh := String(args["res"]).split("x")
@@ -86,10 +91,17 @@ func _build(rig_name: String) -> void:
 	add_child(stage)
 	stage.build(look, rig, get_window().size)
 	stage.camera.snap = not args.has("no-snap")
-	stage.camera.aim_at(Vector3(0, 1.6, 0), float(rig.get("distance", 12.0)))
+	var target := Vector3(0, 1.6, 0)
+	if args.has("scene"):
+		var t: Array = _scene_def(String(args["scene"])).get("target", [0, 0, 0])
+		target = Vector3(float(t[0]), float(t[1]), float(t[2]))
+	stage.camera.aim_at(target, float(rig.get("distance", 12.0)))
 
 	_build_lights()
-	_build_scene()
+	if args.has("scene"):
+		_load_showcase(String(args["scene"]))
+	else:
+		_build_scene()
 
 	if not args.has("no-post"):
 		stage.attach_post(look)
@@ -145,6 +157,52 @@ func _put(mesh: Mesh, pos: Vector3, material: String, outlined: bool = true) -> 
 	stage.world.add_child(mi)
 	PixelPost.set_outlined(mi, outlined)
 	return mi
+
+static func _scene_def(name: String) -> Dictionary:
+	var text := FileAccess.get_file_as_string("res://look/scenes.json")
+	assert(text != "", "no scenes.json -- run ./check.sh sync")
+	var all: Dictionary = JSON.parse_string(text)["scenes"]
+	assert(all.has(name), "no showcase scene '%s'" % name)
+	return all[name]
+
+func _load_showcase(name: String) -> void:
+	## Geometry from Blender, materials from the look.
+	##
+	## The glTF carries no materials at all -- only names. Every object is
+	## called `thing__material` and the part after the double underscore is
+	## looked up in the library, so one exported mesh takes whatever the
+	## current palette says it should be. That is the whole asset contract: no
+	## UVs to unwrap, no textures to import, nothing to re-export when the art
+	## direction changes.
+	var packed: PackedScene = load(String(_scene_def(name)["asset"]))
+	assert(packed != null, "could not load the asset for '%s'" % name)
+	var root := packed.instantiate()
+	stage.world.add_child(root)
+	var assigned := 0
+	var unknown := {}
+	for node in _all_meshes(root):
+		# Godot appends .001 and friends when names collide on import, and
+		# Blender appends .001 of its own, so strip anything after a dot before
+		# looking the material up.
+		var parts := String(node.name).split("__")
+		if parts.size() < 2:
+			continue
+		var mat_name := parts[1].get_slice(".", 0)
+		if not mats.names().has(mat_name):
+			unknown[mat_name] = true
+			continue
+		node.material_override = mats.get_material(mat_name)
+		PixelPost.set_outlined(node, true)
+		assigned += 1
+	print("[scene] %s: %d meshes materialised%s" % [name, assigned,
+		"" if unknown.is_empty() else "  UNKNOWN MATERIALS: " + str(unknown.keys())])
+
+func _all_meshes(node: Node, out: Array = []) -> Array:
+	if node is MeshInstance3D:
+		out.append(node)
+	for child in node.get_children():
+		_all_meshes(child, out)
+	return out
 
 func _animate() -> void:
 	## A pure function of the clock, deliberately. Accumulating movement onto a

@@ -1,0 +1,15 @@
+{
+  "name": "mare",
+  "note": "Lower and turned off-axis, so the rocket is lit from the side and throws its shadow across the crater field instead of toward the camera.",
+  "elevation_deg": 12.0,
+  "azimuth_deg": -14.0,
+  "roll_deg": 0.0,
+  "frame_px": [
+    640,
+    360
+  ],
+  "distance": 42.0,
+  "depth_far": 90.0,
+  "snap": true,
+  "_convention": "Godot: elevation is pitch DOWN toward the scene, azimuth is yaw."
+}

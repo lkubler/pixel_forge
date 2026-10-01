@@ -38,6 +38,12 @@ def angle_lerp(a, b, t):
 
 
 def build_ramp(spec, shadow_hue, light_hue, shift):
+    # A ramp may resist the global rotation. The shift is what ties a palette
+    # together, so it should normally apply to everything -- but a palette
+    # usually has one material whose job is to be the exception: the only warm
+    # thing in a cold scene, the one that the eye is meant to go to. Rotating
+    # its highlight into the scene's light hue is exactly what destroys that.
+    shift = float(spec.get("hue_shift", shift))
     steps = int(spec["steps"])
     lo, hi = spec["L"]
     base = float(spec["hue_deg"])

@@ -173,6 +173,41 @@ A surface with no material at all resolves to nothing, keeps what the importer
 gave it, renders obviously wrong and warns. Deliberate: a surface quietly
 defaulting to `stone` is a mistake nobody finds.
 
+## Four things the look gained, and what each one is measured by
+
+All four move a PALETTE INDEX rather than a colour, which is the same move the
+outline already made and is why they compose by addition instead of overwriting
+each other. A pixel ends up at its material's ramp entry, minus contact steps,
+minus an outline, plus a highlight, plus a lit rim -- clamped to the ramp. Every
+one of them is therefore a colour somebody chose, by construction, and
+`check_look.py` cannot be made to fail by any combination of them.
+
+| | |
+|---|---|
+| **a light can change a colour** | A surface snaps within the run of entries its material named, so a warm light could only ever make green grass a BRIGHTER GREEN. Measured with a `#ff9030` point light on the demo: it added 7144 pixels to the foliage ramp and took 183 away from the warm accent ramp. The same light with the ramp rule off reached accent and wood unprompted -- the lit colour was warm enough all along and had nowhere legal to land. A light now names a ramp, and that ramp joins the set the post pass always searches, which is the sky ramp's mechanism one step further out. `./check.sh torch`: the same light at the same place and energy reaches the accent ramp 22 times naming no ramp and 709 times naming it |
+| **contact shading** | A flat-shaded box lit by a directional light has exactly one value per face, so no light can give a torso volume -- a rim light swept from 1.1 to 16.0 energy moved 12 pixels on the walker and then stopped moving any. A pixel artist darkens the neck, the armpit and the gap between the legs instead, which is occlusion and does not care about normals. One or two steps down the material's own ramp. `./check.sh contact` fails if it covers more than 12% of the frame, because a contact is a thin line |
+| **palette cycling** | The index a pixel snapped to stays put and the colour AT it rotates within one ramp -- the oldest animation technique there is, and one that only exists in an indexed pipeline. Driven by the stepped clock, so it steps with everything else. 48,427 pixels turn between two steps of a 4fps cycle on `foliage` and every step is palette-exact, because rotating within a ramp can only land on another entry of that ramp. `./check.sh cycle` |
+| **discrete highlights** | Everything here is `specular_disabled`, because the roughness channel carries the ramp id -- so every surface was perfectly matte and wet stone, polished metal and an eye all read the same. A highlight is a step UP the material's own ramp: a hard shape in a palette colour rather than a gloss. It rides a SECOND ROW of the profile texture, since row 0 had no channel left. Computed in the post pass, where the normal and the key light already are, and the half-vector is one uniform for the whole frame because the camera is orthographic. `./check.sh highlight` fails above 5% of the frame |
+
+### Two failures worth keeping, both caught by looking rather than counting
+
+**Contact shading fired on 32% of the frame**, and the first version's own comment
+claimed the thing it was failing at. It compared raw depths with a bias scaled
+by how square-on the surface faced the camera -- the correction `is_edge` uses --
+and reported the entire ground plane, the roof and every step of the demo scene
+as a crevice. No bias could have fixed it: on a plane tilted away from the
+camera the down-screen half of any sample ring is genuinely nearer, always, so
+roughly half the ring passes however it is tuned. Measuring against the pixel's
+own TANGENT PLANE has no such failure mode and needs no correction, because a
+sample on the same flat surface sits on the plane whatever its angle. 32% to
+1.04%. `./check.sh debug contact` showed it as solid grey slabs in one look,
+and the pixel counts alone had looked merely large.
+
+**And then on 98.6% of a frame of the walker**, because the background has no
+geometry: the normal buffer reads zero there, which decodes to a normal pointing
+(-1,-1,-1), and every neighbour in the ring looks like an occluder against it.
+Contact shading is skipped at the far plane now.
+
 ## The sweep, and what measuring the measurer found
 
 The handover's next job was a sweep: *is this here because a game needs it, or

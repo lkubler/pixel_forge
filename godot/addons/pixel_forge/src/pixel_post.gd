@@ -21,6 +21,18 @@ const SHADER_COMPAT := "res://addons/pixel_forge/shaders/pixel_post_compat.gdsha
 @export var debug_mode: int = 0
 @export var mask_enabled: bool = true
 @export var atmosphere_enabled: bool = true
+## Contact shading, from the look's `contact` block. The switch is here so it
+## can be turned off and the frame compared -- a feature with no way to turn it
+## off has no way to prove it is doing anything.
+@export var contact_enabled: bool = true
+## Palette cycling, from the look's `cycle` block. Off, the named ramp stops
+## turning -- which is how to tell cycling apart from a shader that is simply
+## picking different colours.
+@export var cycling_enabled: bool = true
+## Discrete highlights, from each material's `specular` in the library. Off, a
+## highlight disappears entirely -- which is how to tell one apart from a
+## surface that simply happens to be bright there.
+@export var specular_enabled: bool = true
 ## Snap within each surface's own ramp rather than across the whole palette.
 ## Off, every pixel searches everything, which is what the python reference
 ## does and therefore what `./check.sh oracle` has to compare against.
@@ -48,7 +60,17 @@ var key_light: DirectionalLight3D
 ## The material library, for the per-material profile table. Set by PixelStage.
 var mats: Materials
 
+## Ramps that are always in the running, by NAME, on top of whatever ramp a
+## surface declared. The look's own `quantize.sky_ramp` is always one of these;
+## a PixelLight adds the ramp it names, which is what lets coloured light shift
+## a surface's hue instead of only its lightness. See the open_ramps comment in
+## pixel_post_core.gdshaderinc for why this is the sky ramp's mechanism rather
+## than a new one.
+var open_ramp_names: Array[String] = []
+
 var _frame: Vector2i
+var _cycle_fps: float = 0.0
+var _cycle_pushed: int = -99999
 
 func setup(look: Look, camera: Camera3D, frame: Vector2i) -> void:
 	_look = look
@@ -179,6 +201,7 @@ func push_uniforms() -> void:
 	# one, which puts the background back on a search of the whole palette.
 	_mat.set_shader_parameter("sky_ramp",
 		_look.ramp_id(String(q.get("sky_ramp", ""))) if ramps_enabled else -1)
+	_push_open_ramps(String(q.get("sky_ramp", "")))
 	_mat.set_shader_parameter("posterize_levels", int(q.get("posterize_levels", 8)))
 	var pr: Array = q.get("posterize_range", [0.0, 1.0])
 	_mat.set_shader_parameter("posterize_range", Vector2(float(pr[0]), float(pr[1])))
@@ -203,6 +226,26 @@ func push_uniforms() -> void:
 	_mat.set_shader_parameter("outline_skip_contrast", float(o.get("skip_contrast", 0.0)))
 	_mat.set_shader_parameter("texel", Vector2(1.0 / vp.x, 1.0 / vp.y))
 
+	# Which ramp cycles. The offset itself is pushed every frame from _process,
+	# because it comes from the clock.
+	var cy: Dictionary = _look.data.get("cycle", {})
+	_cycle_fps = float(cy.get("fps", 0.0))
+	var cycle_on: bool = (cycling_enabled and ramps_enabled
+		and bool(cy.get("enabled", false)) and String(cy.get("ramp", "")) != "")
+	_mat.set_shader_parameter("specular_enabled", specular_enabled)
+	_mat.set_shader_parameter("cycle_ramp",
+		_look.ramp_id(String(cy.get("ramp", ""))) if cycle_on else -1)
+
+	var ao: Dictionary = _look.data.get("contact", {})
+	_mat.set_shader_parameter("ao_enabled",
+		contact_enabled and bool(ao.get("enabled", false)))
+	_mat.set_shader_parameter("ao_radius", float(ao.get("radius_px", 2.0)))
+	_mat.set_shader_parameter("ao_range", float(ao.get("range", 1.5)))
+	_mat.set_shader_parameter("ao_bias", float(ao.get("bias", 0.02)))
+	_mat.set_shader_parameter("ao_threshold", float(ao.get("threshold", 0.30)))
+	_mat.set_shader_parameter("ao_threshold2", float(ao.get("threshold2", 0.70)))
+	_mat.set_shader_parameter("ao_darken", float(ao.get("darken_L", 0.10)))
+
 	var st: Dictionary = _look.data.get("stylize", {})
 	_mat.set_shader_parameter("hue_shift", float(st.get("hue_shift", 0.0)))
 	_mat.set_shader_parameter("chroma_boost", float(st.get("chroma_boost", 1.0)))
@@ -223,6 +266,68 @@ func push_uniforms() -> void:
 	# leaving two different meanings for one name.
 	_mat.set_shader_parameter("depth_threshold",
 		float(o.get("depth_threshold", 0.004)) * float(_camera.far))
+
+const MAX_OPEN_RAMPS := 4
+
+func _push_open_ramps(sky_name: String) -> void:
+	## The sky ramp first, then whatever the lights have asked for.
+	##
+	## The sky ramp goes in the SET rather than being handled on its own,
+	## because it was never a special case -- it was the first open ramp. The
+	## shader keeps a separate `sky_ramp` only for the background, which has no
+	## material and takes its span from the depth test.
+	var ids := PackedInt32Array()
+	ids.resize(MAX_OPEN_RAMPS)
+	ids.fill(-1)
+	if not ramps_enabled:
+		_mat.set_shader_parameter("open_ramps", ids)
+		_mat.set_shader_parameter("open_ramp_count", 0)
+		return
+	var wanted: Array[String] = []
+	if sky_name != "":
+		wanted.append(sky_name)
+	for n in open_ramp_names:
+		# One entry per ramp however many lights name it. Three torches on one
+		# warm ramp cost the same search as one, which is the whole reason this
+		# is a set of ramps rather than a list of lights.
+		if not wanted.has(n):
+			wanted.append(n)
+	var n_set := 0
+	for name in wanted:
+		if n_set >= MAX_OPEN_RAMPS:
+			push_warning(("[pixel_forge] more than %d open ramps; '%s' ignored. "
+				+ "Every open ramp is searched on every ramped pixel, so this "
+				+ "is a cost ceiling rather than an arbitrary one -- give the "
+				+ "lights that share an art direction the same ramp.")
+				% [MAX_OPEN_RAMPS, name])
+			continue
+		var id := _look.ramp_id(name)
+		if id < 0:
+			push_warning("[pixel_forge] open ramp '%s' is not in the palette" % name)
+			continue
+		ids[n_set] = id
+		n_set += 1
+	_mat.set_shader_parameter("open_ramps", ids)
+	_mat.set_shader_parameter("open_ramp_count", n_set)
+
+func add_open_ramp(name: String) -> void:
+	## Called by a PixelLight when it enters the tree.
+	if name == "" or open_ramp_names.has(name):
+		return
+	open_ramp_names.append(name)
+	if _mat:
+		push_uniforms()
+
+func remove_open_ramp(name: String) -> void:
+	## Called by a PixelLight when it leaves. A light that has been freed must
+	## stop costing a palette search -- a level that spawns and destroys torches
+	## would otherwise accumulate ramps until it hit the ceiling.
+	var i := open_ramp_names.find(name)
+	if i < 0:
+		return
+	open_ramp_names.remove_at(i)
+	if _mat:
+		push_uniforms()
 
 func _push_profiles() -> void:
 	## The per-material table: which ramp each material snaps within and the
@@ -246,6 +351,15 @@ func _push_profiles() -> void:
 	_mat.set_shader_parameter("profile_count", mats.profile_count())
 
 func _process(_delta: float) -> void:
+	if _mat and _cycle_fps != 0.0:
+		# Driven from the STEPPED clock, not from delta, for the reason every
+		# other moving thing here is: a palette that turns at the refresh rate
+		# animates at 60fps inside a frame that animates at 12, and the one
+		# part of the picture that slides is the part meant to look oldest.
+		var off := int(floor(PixelClock.now() * _cycle_fps))
+		if off != _cycle_pushed:
+			_cycle_pushed = off
+			_mat.set_shader_parameter("cycle_offset", off)
 	if _mask_viewport:
 		# A viewport set to UPDATE_ALWAYS re-renders the whole scene every
 		# frame whether or not anything reads it. Switching it off when the
@@ -268,8 +382,17 @@ func _process(_delta: float) -> void:
 		# same matrix, and PixelCamera never scales -- but inverse() computes a
 		# determinant and three cross products to find that out, every frame.
 		var to_light: Vector3 = key_light.global_transform.basis.z.normalized()
-		_mat.set_shader_parameter("key_dir_view",
-			_camera.global_transform.basis.transposed() * to_light)
+		var light_view: Vector3 = _camera.global_transform.basis.transposed() * to_light
+		_mat.set_shader_parameter("key_dir_view", light_view)
+		# The half-vector between the light and the eye, in view space.
+		#
+		# One vector for the whole frame, which is only true because the camera
+		# is ORTHOGRAPHIC: every ray is parallel, so the view direction is the
+		# constant (0,0,1) rather than something that varies per pixel. Under a
+		# perspective camera this would have to be computed per fragment from
+		# the reconstructed view position.
+		_mat.set_shader_parameter("key_half_view",
+			(light_view + Vector3(0.0, 0.0, 1.0)).normalized())
 	if _mask_camera and _camera:
 		# Only while the mask is actually being rendered. Keeping a disabled
 		# viewport's camera in step is work nothing reads.

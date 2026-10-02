@@ -73,6 +73,35 @@ Built after `greenhouse_idle`, where hand-drawn art was the bottleneck.
   `outline.skip_contrast`. One darkness for every edge is the flattest
   possible choice; `./check.sh debug edges` shows drawn in white and
   deliberately skipped in grey.
+- **Light that can change a colour, not just brighten one.** A surface snaps
+  within the run of palette entries its material named, so an ordinary warm
+  light makes green grass a brighter green and nothing else. A `PixelLight`
+  names a RAMP, and that ramp joins the set the post pass always searches -- so
+  a torch warms the stone it falls on, using colours the palette already has.
+  No light knows about any other, so two overlapping coloured lights simply
+  both compete. `./check.sh torch`.
+- **Contact shading, where lighting cannot reach.** A flat-shaded box has one
+  normal per face, so no light at any energy gives a torso volume -- measured,
+  a rim light from 1.1 to 16.0 energy moved twelve pixels and then stopped.
+  What a pixel artist does instead is darken the neck, the armpit and the gap
+  between the legs, which is occlusion and does not care about normals. One or
+  two steps down the material's own ramp. `./check.sh contact`.
+- **Palette cycling.** The index a pixel snapped to stays put and the colour AT
+  it rotates within one ramp, on the stepped clock. The oldest animation
+  technique there is, available here because this pipeline is genuinely indexed
+  all the way to the last instruction: water, lava and a pulsing rune that move
+  without anything moving. `./check.sh cycle`.
+- **Highlights as a shape, not a gloss.** Everything here is
+  `specular_disabled`, so without this every surface is perfectly matte and wet
+  stone, metal and an eye all read the same. A highlight is a step UP the
+  material's own ramp -- a hard little shape in a palette colour.
+  `./check.sh highlight`.
+
+  All four of these, and the outline, move a palette INDEX rather than a
+  colour. That is why they compose instead of fighting: a pixel ends at its
+  ramp entry, minus contact, minus an outline, plus a highlight, plus a lit
+  rim, clamped to the ramp -- so every combination of them is a colour somebody
+  chose, by construction.
 - **Levels are ordinary Godot scenes.** `PixelLevel` saves the geometry under
   a stage as a `.tscn` you open and arrange in the editor, and reloads it with
   materials re-applied from the look -- so a level stores what things ARE, and

@@ -34,9 +34,11 @@ uniform sampler2D palette_oklab_tex : filter_nearest;
 // means the palette has no ramps and every pixel snaps across all of it.
 uniform sampler2D ramp_tex : filter_nearest;
 uniform int ramp_count = 0;
-// One texel per MATERIAL: r = first palette entry of its ramp, g = how many
-// (0 for none), b and a = the lightness range its bands are spent across, with
-// a of 0 meaning "use the global range".
+// One COLUMN per material, two rows.
+//   row 0  r = first palette entry of its ramp, g = how many (0 for none),
+//          b and a = the lightness range its bands are spent across, with a of
+//          0 meaning "use the global range".
+//   row 1  r = specular strength, g = tightness. See the highlight note below.
 uniform sampler2D profile_tex : filter_nearest;
 uniform int profile_count = 0;
 // How far outside its own ramp a pixel is allowed to be dragged before the
@@ -65,6 +67,29 @@ uniform float ramp_tolerance = 0.02;
 // surface the sky entries are far away in Oklab and never win, so it costs
 // those pixels nothing but the search.
 uniform int sky_ramp = -1;
+
+// Ramps that are ALWAYS in the running, whatever ramp a surface declared.
+//
+// This is the sky ramp's mechanism, generalised, because the sky ramp turned
+// out not to be a special case -- it was the first instance of one. Its comment
+// above already states the whole rule: a hazed pixel "can reach it without any
+// threshold, any depth test or any contour", and on a near surface those
+// entries "are far away in Oklab and never win, so it costs those pixels
+// nothing but the search".
+//
+// Coloured light needs exactly that and could not have it. A surface snaps
+// within the run of palette entries its material named, so a warm torch on
+// green grass could only ever make the grass a BRIGHTER GREEN -- measured on
+// the demo with a #ff9030 point light, which added 7144 pixels to the foliage
+// ramp and took 183 away from the warm accent ramp. With the ramp rule off the
+// same light reached accent and wood unprompted, which says the lit colour is
+// genuinely warm enough to win the contest; it simply had nowhere legal to
+// land. A light names a ramp, that ramp joins this set, and the lighting
+// decides per pixel. No light needs to know about any other light, and two
+// overlapping lights of different colours just both compete.
+const int PF_MAX_OPEN_RAMPS = 4;
+uniform int open_ramps[PF_MAX_OPEN_RAMPS];
+uniform int open_ramp_count = 0;
 
 uniform int palette_size = 32;
 uniform int posterize_levels = 8;
@@ -117,7 +142,70 @@ uniform vec2 dither_offset = vec2(1.0, 1.0);
 // `./check.sh normals` renders and diffs all of them.
 uniform int normals_source = 0;
 
-uniform int debug_mode = 0;  // 0 look, 1 edges, 2 depth, 3 normals, 4 mask, 5 lit, 6 ramps
+// Contact shading: darken where forms MEET.
+//
+// The thing a drawn character has that a rendered one does not. A flat-shaded
+// box lit by a directional light has exactly ONE value per face -- measured on
+// the walker, a rim light from 1.1 to 16.0 energy moved 12 pixels and then
+// stopped moving any, because there is no curvature for a light to graze. So
+// the torso is a single flat mass of its material and no amount of LIGHT can
+// give it volume. A pixel artist does not light that torso either; they darken
+// the neck, the armpit, the inside of the elbow and the gap between the legs,
+// which is occlusion rather than shading and does not care about normals.
+//
+// Taken from depth, like everything else here: a neighbour NEARER than this
+// pixel by a little is something resting against it. By a lot it is a different
+// object entirely and belongs to the outline pass, so ao_range throws it out --
+// without that, every silhouette gets a second dark halo inside it.
+//
+// Applied as a step DOWN THE RAMP INDEX, exactly as an outline is, so it is a
+// colour the palette already contains and cannot be a smooth gradient. That is
+// the whole difference between contact shading and ambient occlusion: AO is a
+// soft multiply, and this is one step darker along a run of colours somebody
+// chose.
+// Palette cycling: the index stays put and the COLOUR AT IT moves.
+//
+// The oldest animation technique there is, and one that only exists in an
+// indexed pipeline -- which this is, all the way to the last instruction. A
+// pixel still snaps to the entry nearest its lit colour, exactly as before, and
+// only the final fetch rotates within the cycling ramp. So the image's "index
+// data" is static and the palette turns underneath it, which is the actual
+// mechanism a 1992 DOS game used for flowing water, lava and torchlight.
+//
+// It costs one modulo on the pixels inside one ramp, animates on the stepped
+// clock like everything else, and moves no geometry. Nothing about the frame
+// leaves the palette, because rotating within a ramp can only ever land on
+// another entry of that ramp -- `./check.sh look` cannot tell it is happening.
+uniform int cycle_ramp = -1;
+uniform int cycle_offset = 0;
+
+// A highlight, as a hard shape rather than a gloss.
+//
+// Nothing in this pipeline had one: the surface shader is `specular_disabled`
+// so that the roughness channel is free to carry the ramp id, which means every
+// surface is perfectly matte and wet stone, polished metal and an eye all read
+// as the same material. A pixel artist draws a highlight as two or three
+// deliberate pixels at the top of a form, and that is a SHAPE, not a gloss
+// term -- so this steps the palette index UP the material's own ramp exactly as
+// a lit rim does, rather than adding light to a colour.
+//
+// Computed in the post pass, which is the one place that has a normal and the
+// key light together and needs no new buffer for either. The camera is
+// orthographic, so the view direction is a constant (0,0,1) in view space and
+// the half-vector is the same for every pixel in the frame -- it is worked out
+// once on the CPU and arrives as a uniform.
+uniform vec3 key_half_view = vec3(0.0, 0.0, 1.0);
+uniform bool specular_enabled = true;
+
+uniform bool ao_enabled = false;
+uniform float ao_radius = 2.0;      // in texels; a contact reads at 1-2 pixels
+uniform float ao_range = 1.5;       // view units; beyond this it is a silhouette
+uniform float ao_bias = 0.02;       // view units a sample must stand proud by
+uniform float ao_threshold = 0.30;  // fraction of taps occluded before 1 step
+uniform float ao_threshold2 = 0.70; // ...and before 2
+uniform float ao_darken = 0.10;     // Oklab L step, for surfaces with no ramp
+
+uniform int debug_mode = 0;  // 0 look, 1 edges, 2 depth, 3 normals, 4 mask, 5 lit, 6 ramps, 7 contact, 8 highlight
 uniform vec2 texel = vec2(0.003125, 0.0055555556);  // 1/320, 1/180 -- written out because a uniform default must be a literal, not an expression
 
 void vertex() {
@@ -170,6 +258,95 @@ int nearest_in_span(vec3 lab, int start, int count, out float best) {
 		}
 	}
 	return chosen;
+}
+
+const vec2 PF_AO_RING[8] = {
+	vec2(1.0, 0.0), vec2(0.7071, 0.7071), vec2(0.0, 1.0), vec2(-0.7071, 0.7071),
+	vec2(-1.0, 0.0), vec2(-0.7071, -0.7071), vec2(0.0, -1.0), vec2(0.7071, -0.7071)
+};
+
+float contact_occlusion(vec2 uv, vec3 n0, mat4 inv_proj) {
+	// How much of a ring around this pixel stands IN FRONT OF ITS SURFACE.
+	//
+	// Measured against the pixel's own tangent plane, not against its depth.
+	// The first version of this compared raw depths with a bias scaled by how
+	// square-on the surface faced the camera -- the same correction is_edge
+	// uses -- and it reproduced precisely the failure its own comment claimed
+	// to prevent: it reported the entire ground plane, the roof and every step
+	// of the demo scene as a crevice, 32% of the frame. `./check.sh debug
+	// contact` showed it as solid grey slabs in one look.
+	//
+	// The reason no bias could have fixed it: on a plane tilted away from the
+	// camera the down-screen half of any ring is genuinely nearer, always, with
+	// nothing occluding anything. That is not noise to be thresholded out, it
+	// is what a tilted plane IS, so roughly half the ring passes however the
+	// bias is tuned and every receding surface fires.
+	//
+	// The tangent plane has no such failure mode and needs no correction. A
+	// sample lying on the same flat surface sits ON the plane whatever its
+	// angle, so it contributes nothing; only something genuinely standing proud
+	// of the surface does. This is the one place in this shader where the
+	// obvious depth comparison is not merely more expensive than the right
+	// answer but qualitatively wrong.
+	vec3 p0 = pf_view_pos(depth_tex, uv, inv_proj);
+	float occ = 0.0;
+	for (int i = 0; i < 8; i++) {
+		vec3 ps = pf_view_pos(depth_tex, uv + PF_AO_RING[i] * texel * ao_radius,
+							  inv_proj);
+		// How far the sample stands off this pixel's surface, along its normal.
+		// Positive is toward the camera, which is the direction an occluder is.
+		float above = dot(ps - p0, n0);
+		if (above > ao_bias && above < ao_range) {
+			occ += 1.0;
+		}
+	}
+	return occ * 0.125;
+}
+
+int specular_steps(int pid, vec3 n0) {
+	// How many steps UP its own ramp this pixel's highlight is worth.
+	//
+	// Two bands rather than a smooth falloff, for the same reason the whole
+	// look is banded: a highlight that fades is a gloss, and a highlight that
+	// is a hard little shape is a drawing.
+	if (!specular_enabled || pid < 0) {
+		return 0;
+	}
+	vec4 sp = texelFetch(profile_tex, ivec2(pid, 1), 0);
+	if (sp.r <= 0.0) {
+		return 0;
+	}
+	float tight = max(1.0, sp.g * 64.0);
+	float s = pow(max(dot(normalize(n0), key_half_view), 0.0), tight) * sp.r;
+	if (s < 0.25) {
+		return 0;
+	}
+	return s >= 0.6 ? 2 : 1;
+}
+
+int cycled(int idx) {
+	// The cycling ramp's entries, rotated by the clock. Everything else is
+	// returned untouched, so one ramp animates and the rest of the frame is
+	// as still as it was.
+	if (cycle_ramp < 0) {
+		return idx;
+	}
+	ivec2 c = ramp_span(cycle_ramp);
+	if (c.y <= 1 || idx < c.x || idx >= c.x + c.y) {
+		return idx;
+	}
+	// Positive modulo: GLSL's % keeps the sign of the dividend, so a negative
+	// offset -- which is how a cycle runs backwards -- would index before the
+	// start of the ramp and fetch another ramp's colours.
+	int n = c.y;
+	return c.x + ((idx - c.x + cycle_offset) % n + n) % n;
+}
+
+int contact_steps(float occ) {
+	if (!ao_enabled || occ < ao_threshold) {
+		return 0;
+	}
+	return occ >= ao_threshold2 ? 2 : 1;
 }
 
 float edge_contrast(vec2 uv, float l_here) {
@@ -266,6 +443,7 @@ void fragment() {
 		&& is_edge(SCREEN_UV, INV_PROJECTION_MATRIX, d_here, n_here)
 		&& (!mask_enabled || texture(mask_tex, SCREEN_UV).a > 0.5);
 
+
 	// An outline that knows about the light. Decided on the LIT frame, before
 	// any of the look has moved the colours around.
 	//
@@ -280,6 +458,27 @@ void fragment() {
 	bool rim_up = false;
 	if (edge && outline_lit_rim) {
 		rim_up = dot(normalize(n_here), normalize(key_dir_view)) > 0.0;
+	}
+
+	// Nothing was drawn here: the depth buffer is at the far plane. Worked out
+	// once, up here, because contact shading needs it as much as the sky snap
+	// does further down.
+	bool at_far = d_here >= depth_range * 0.99;
+
+	// How many ramp steps of contact shading this pixel has earned. Computed
+	// here rather than inside the quantize block because debug_mode 7 shows it.
+	//
+	// Never on the background. There is no surface there, so there is no
+	// tangent plane to stand proud of -- and with no geometry the normal buffer
+	// reads zero, which decodes to a normal pointing (-1,-1,-1) and makes every
+	// neighbour in the ring look like an occluder. Left in, contact shading
+	// fired on 98.6% of a frame of the walker against open sky, which is the
+	// whole background rather than a contact anywhere.
+	int spec_steps = specular_steps(pid, n_here);
+	int ao_steps = 0;
+	if (ao_enabled && !at_far) {
+		ao_steps = contact_steps(
+			contact_occlusion(SCREEN_UV, normalize(n_here), INV_PROJECTION_MATRIX));
 	}
 
 	if (debug_mode == 1) {
@@ -303,6 +502,13 @@ void fragment() {
 		// surface showing black that should not is the first thing to check
 		// when a material refuses to shade the way its ramp says it should.
 		srgb = pid < 0 ? vec3(0.0) : vec3(float(pid + 1) / float(max(1, profile_count)));
+	} else if (debug_mode == 8) {
+		srgb = vec3(float(spec_steps) * 0.5);
+	} else if (debug_mode == 7) {
+		// Contact shading, on its own. Black is untouched, mid grey one step
+		// down the ramp, white two -- so a crevice that should be dark and is
+		// not can be told apart from one the pass never found.
+		srgb = vec3(float(ao_steps) * 0.5);
 	} else if (debug_mode == 4) {
 		srgb = vec3(texture(mask_tex, SCREEN_UV).a);
 	} else if (debug_mode == 5) {
@@ -371,7 +577,7 @@ void fragment() {
 		// The background is sky, and the sky has a ramp of its own. Nothing
 		// was drawn here, so there is no profile to read -- the depth buffer
 		// is the only thing that knows.
-		bool background = sky_ramp >= 0 && d_here >= depth_range * 0.99;
+		bool background = sky_ramp >= 0 && at_far;
 
 		if (background) {
 			ivec2 sky = ramp_span(sky_ramp);
@@ -387,20 +593,31 @@ void fragment() {
 			float d_ramp;
 			int in_ramp = nearest_in_span(lab, start, count, d_ramp);
 
-			// The sky ramp is always in the running for a ramped surface, so
-			// haze has somewhere legal to land. No threshold and no contour:
-			// as the atmosphere pulls a pixel toward the sky colour, the sky
-			// entries simply start winning the same nearest-in-Oklab contest
-			// everything else is decided by.
-			if (sky_ramp >= 0 && !background) {
-				ivec2 sky = ramp_span(sky_ramp);
-				float d_sky;
-				int in_sky = nearest_in_span(lab, sky.x, sky.y, d_sky);
-				if (d_sky < d_ramp) {
-					start = sky.x;
-					count = sky.y;
-					d_ramp = d_sky;
-					in_ramp = in_sky;
+			// Every open ramp competes, on the same nearest-in-Oklab contest
+			// the surface's own ramp just won. No threshold, no contour and no
+			// light position: the lit colour already encodes which lights
+			// reached this pixel, and all this does is give that colour
+			// somewhere legal to go. The sky ramp is in this set rather than
+			// handled separately -- it was the first open ramp, not a special
+			// case -- so haze still lands exactly as it did.
+			//
+			// Skipped on the background, which took its span from the sky ramp
+			// directly a few lines up and must not be dragged off it by a
+			// torch somewhere in the scene.
+			if (!background) {
+				for (int i = 0; i < open_ramp_count && i < PF_MAX_OPEN_RAMPS; i++) {
+					ivec2 o = ramp_span(open_ramps[i]);
+					if (o.y <= 0) {
+						continue;
+					}
+					float d_o;
+					int in_o = nearest_in_span(lab, o.x, o.y, d_o);
+					if (d_o < d_ramp) {
+						start = o.x;
+						count = o.y;
+						d_ramp = d_o;
+						in_ramp = in_o;
+					}
 				}
 			}
 
@@ -438,27 +655,56 @@ void fragment() {
 			// and make the outline disappear -- the reason darken_L had to be
 			// raised to 0.34. With an index to move there is nothing to tune
 			// and nothing to land back on, in either direction.
-			if (edge) {
-				idx = rim_up ? min(start + count - 1, idx + 1) : max(start, idx - 1);
+			//
+			// Contact shading moves the same index, so the two compose by
+			// addition instead of fighting over the pixel. An outline in a
+			// crevice is three steps down rather than an outline that has
+			// overwritten the crevice, which is what applying them in sequence
+			// would have given.
+			int down = ao_steps;
+			if (edge && !rim_up) {
+				down += 1;
 			}
-			srgb = texelFetch(palette_tex, ivec2(idx, 0), 0).rgb;
-		} else if (idx_settled && !edge) {
+			// A highlight and a lit rim are the same move -- up the ramp -- so
+			// they add, and a rim that catches a highlight is two steps rather
+			// than two features overwriting each other.
+			int up = spec_steps + ((edge && rim_up) ? 1 : 0);
+			idx = clamp(idx - down + up, start, start + count - 1);
+			srgb = texelFetch(palette_tex, ivec2(cycled(idx), 0), 0).rgb;
+		} else if (idx_settled && !edge && ao_steps == 0) {
 			// The whole-palette search above already answered this, for this
 			// same lab. Only an outline moves the lightness afterwards and so
 			// forces a second search; without one there is nothing left to
 			// ask.
-			srgb = texelFetch(palette_tex, ivec2(idx, 0), 0).rgb;
+			srgb = texelFetch(palette_tex, ivec2(cycled(idx), 0), 0).rgb;
 		} else {
 			if (edge) {
 				lab.x = rim_up
 					? min(1.0, lab.x + outline_darken)
 					: max(0.0, lab.x - outline_darken);
 			}
+			// A surface with no ramp has no index to step, so contact shading
+			// falls back to moving lightness and re-snapping -- the same thing
+			// outline.darken_L has to do here, with the same weakness: on an
+			// already-dark surface it can land back on the entry it started
+			// from. Give a material a ramp and it gets the exact version.
+			if (ao_steps > 0) {
+				lab.x = max(0.0, lab.x - ao_darken * float(ao_steps));
+			}
 			// No trip back through sRGB: the match is an Oklab comparison and
 			// the answer is a palette entry, so converting lab->srgb->lab in
 			// between was two conversions to arrive at the number already in
 			// hand.
-			srgb = pf_snap_to_palette(palette_tex, palette_oklab_tex, palette_size, lab);
+			//
+			// Done as nearest_in_span over the whole palette rather than with
+			// pf_snap_to_palette, which is the same loop, so that the result is
+			// an INDEX and palette cycling can be applied to it. The shared
+			// helper still exists and the water shader still uses it; a
+			// transparent surface carries its own palette and does its own
+			// snap, and cycling is a post-pass idea.
+			float d_any;
+			srgb = texelFetch(palette_tex,
+				ivec2(cycled(nearest_in_span(lab, 0, palette_size, d_any)), 0), 0).rgb;
 		}
 	}
 

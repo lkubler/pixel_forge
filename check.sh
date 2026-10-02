@@ -37,6 +37,13 @@
 #                                    #   .tscn and read back
 #   ./check.sh slots                 # one object, several material slots:
 #                                    #   does a chair come out the right colours
+#   ./check.sh torch                 # a coloured light that can actually CHANGE
+#                                    #   a colour, not just brighten it
+#   ./check.sh contact               # darkening where forms meet -- and that it
+#                                    #   stays a thin line, not a shading pass
+#   ./check.sh cycle                 # palette cycling: the colours turn, the
+#                                    #   frame stays on-palette
+#   ./check.sh highlight             # discrete speculars, as a hard shape
 #   ./check.sh selftest              # the reference chain, no GPU needed
 #   ./check.sh bands                 # where the frame lives in lightness, which
 #                                    #   is how posterize_range gets chosen
@@ -106,7 +113,8 @@ debug_mode() {
 	case "$1" in
 	look) echo 0 ;; edges) echo 1 ;; depth) echo 2 ;;
 	normals) echo 3 ;; mask) echo 4 ;; lit) echo 5 ;; ramps) echo 6 ;;
-	*) echo "unknown debug view '$1' (look edges depth normals mask lit ramps)" >&2; exit 1 ;;
+	contact) echo 7 ;; highlight) echo 8 ;;
+	*) echo "unknown debug view '$1' (look edges depth normals mask lit ramps contact highlight)" >&2; exit 1 ;;
 	esac
 }
 
@@ -345,8 +353,12 @@ oracle)
 	# the normal buffer, which only the GPU has. What this check can still
 	# police is the colour pipeline the two halves DO share: hue shift,
 	# dither, banding, and the nearest-entry search itself.
-	"$GODOT" --path "$PROJECT" -- --shot /tmp/pf_lit.png --debug 5 --no-atmosphere --no-water --no-ramps >/dev/null
-	"$GODOT" --path "$PROJECT" -- --shot /tmp/pf_gpu.png --no-outlines --no-atmosphere --no-water --no-ramps >/dev/null
+	# Contact shading off on both sides, for the same reason as atmosphere: it
+	# is derived from the DEPTH buffer, and the reference is handed a finished
+	# colour frame with no depth in it. A per-pixel occlusion test is not
+	# something the python half could implement even in principle.
+	"$GODOT" --path "$PROJECT" -- --shot /tmp/pf_lit.png --debug 5 --no-atmosphere --no-water --no-ramps --no-contact >/dev/null
+	"$GODOT" --path "$PROJECT" -- --shot /tmp/pf_gpu.png --no-outlines --no-atmosphere --no-water --no-ramps --no-contact >/dev/null
 	exec python3 tools/oracle.py --look "$LOOK" --lit /tmp/pf_lit.png --gpu /tmp/pf_gpu.png
 	;;
 look)
@@ -496,6 +508,188 @@ pairing)
 		python3 tools/check_look.py --look "$f" --pairing || ok=1
 	done
 	exit "$ok"
+	;;
+torch)
+	# A coloured light that can actually change a colour.
+	#
+	# A surface snaps within the run of palette entries its material named, so
+	# before PixelLight a warm light could only make green grass a BRIGHTER
+	# GREEN. The test is three renders of one scene: no light, the same light
+	# naming no ramp, and the same light naming a warm one. The third has to
+	# reach palette entries the second never touches, or the ramp is not doing
+	# anything and the light is just a light.
+	need_godot
+	ramp="${1:-accent}"; shift || true
+	"$GODOT" --path "$PROJECT" -- --rig three_quarter --shot /tmp/pf_torch_off.png >/dev/null
+	"$GODOT" --path "$PROJECT" -- --rig three_quarter --torch "" --shot /tmp/pf_torch_plain.png >/dev/null
+	"$GODOT" --path "$PROJECT" -- --rig three_quarter --torch "$ramp" --shot /tmp/pf_torch_ramp.png >/dev/null
+	echo
+	python3 tools/check_look.py --look "$LOOK" -q /tmp/pf_torch_ramp.png
+	echo
+	RAMP="$ramp" python3 - <<-'EOF'
+	import json, os, sys
+	sys.path.insert(0, "tools")
+	import png
+	want = os.environ["RAMP"]
+	look = json.load(open("godot/look/look.json"))
+	pal = [c.lstrip("#") for c in look["quantize"]["palette_colors"]]
+	spans = {r["name"]: (r["start"], r["count"]) for r in look["quantize"]["palette_ramps"]}
+	if want not in spans:
+	    sys.exit("no ramp '%s' in the palette" % want)
+	lo, n = spans[want]
+	idx = {tuple(int(h[k:k+2], 16) for k in (0, 2, 4)): i for i, h in enumerate(pal)}
+	def inramp(path):
+	    img = png.read(path)
+	    return sum(1 for i in range(0, len(img.px), 4)
+	               if (j := idx.get(tuple(img.px[i:i+3]))) is not None and lo <= j < lo + n)
+	off = inramp("/tmp/pf_torch_off.png")
+	plain = inramp("/tmp/pf_torch_plain.png")
+	ramped = inramp("/tmp/pf_torch_ramp.png")
+	print("pixels landing in the '%s' ramp:" % want)
+	print("  no light                %6d" % off)
+	print("  light, naming no ramp   %6d" % plain)
+	print("  light, naming '%s'%s%6d" % (want, " " * max(1, 10 - len(want)), ramped))
+	if ramped <= plain:
+	    print()
+	    print("DEAD: naming the ramp reached no more of it than not naming it.")
+	    print("The light is brightening within each surface's own ramp and the")
+	    print("open-ramp search is not reaching the frame.")
+	    sys.exit(1)
+	print()
+	print("ok -- naming the ramp put %d more pixels in it" % (ramped - plain))
+	EOF
+	python3 tools/sheet.py --out /tmp/pf_torch_sheet.png --zoom 1 --columns 1 \
+		/tmp/pf_torch_off.png /tmp/pf_torch_plain.png /tmp/pf_torch_ramp.png >/dev/null
+	echo "open /tmp/pf_torch_sheet.png -- no light, light, light naming a ramp"
+	;;
+contact)
+	# Contact shading: does it darken where forms MEET, and only there?
+	#
+	# The failure this catches is the one the first implementation had. Comparing
+	# raw depths reports every surface tilted away from the camera as a crevice,
+	# because on a tilted plane half of any ring genuinely is nearer -- it fired
+	# on 32% of this frame and looked like solid grey slabs in the debug view.
+	# A contact is a thin line, so the test is that it stays one.
+	need_godot
+	"$GODOT" --path "$PROJECT" -- --rig three_quarter --shot /tmp/pf_ct_on.png >/dev/null
+	"$GODOT" --path "$PROJECT" -- --rig three_quarter --no-contact --shot /tmp/pf_ct_off.png >/dev/null
+	"$GODOT" --path "$PROJECT" -- --rig three_quarter --debug 7 --shot /tmp/pf_ct_dbg.png >/dev/null
+	echo
+	python3 tools/check_look.py --look "$LOOK" -q /tmp/pf_ct_on.png
+	echo
+	python3 - <<-'EOF'
+	import sys
+	sys.path.insert(0, "tools")
+	import png
+	a = png.read("/tmp/pf_ct_off.png"); b = png.read("/tmp/pf_ct_on.png")
+	n = len(a.px) // 4
+	moved = sum(1 for i in range(0, len(a.px), 4) if a.px[i:i+3] != b.px[i:i+3])
+	pct = moved * 100.0 / n
+	print("contact shading moved %d of %d pixels (%.2f%%)" % (moved, n, pct))
+	if moved == 0:
+	    print("DEAD: switching it off changed nothing.")
+	    sys.exit(1)
+	if pct > 12.0:
+	    print()
+	    print("TOO MUCH: a contact is a thin line where two forms meet, and this")
+	    print("is covering the frame. The classic cause is comparing raw DEPTHS")
+	    print("instead of measuring against the pixel's own tangent plane: on a")
+	    print("surface tilted away from the camera half of any sample ring is")
+	    print("nearer, so every receding plane reads as a crevice.")
+	    print("Look at ./check.sh debug contact -- slabs mean this, lines mean")
+	    print("it is working.")
+	    sys.exit(1)
+	print("ok -- thin enough to be contacts rather than shading")
+	EOF
+	;;
+cycle)
+	# Palette cycling: the index stays and the COLOUR AT IT turns.
+	#
+	# Two things have to be true at once and they pull against each other. The
+	# frame has to CHANGE over stepped time, or nothing is cycling -- and it has
+	# to stay palette-exact at every step, because rotating within a ramp can
+	# only ever land on another entry of that ramp, and if it does not then the
+	# rotation is reaching outside the span.
+	need_godot
+	ramp="${1:-foliage}"; shift || true
+	# The probe look is written into look/ rather than /tmp, because
+	# sync_look.py resolves rigs/ and palettes/ RELATIVE TO THE LOOK FILE --
+	# a look somewhere else has no rigs beside it and the sync dies on a path
+	# that has nothing to do with what is being tested.
+	probe="look/_cycle_probe.json"
+	trap 'rm -f "$probe"; python3 tools/sync_look.py --look "$LOOK" >/dev/null 2>&1 || true' EXIT
+	RAMP="$ramp" PROBE="$probe" python3 - <<-'EOF'
+	import collections, json, os
+	d = json.loads(open("look/default.json").read(),
+	               object_pairs_hook=collections.OrderedDict)
+	d["cycle"]["enabled"] = True
+	d["cycle"]["ramp"] = os.environ["RAMP"]
+	open(os.environ["PROBE"], "w").write(json.dumps(d, indent=2))
+	EOF
+	python3 tools/sync_look.py --look "$probe" >/dev/null
+	for t in 0.0 0.25 0.5 0.75; do
+		"$GODOT" --path "$PROJECT" -- --rig three_quarter --at "$t" \
+			--shot "/tmp/pf_cyc_$t.png" >/dev/null
+	done
+	echo
+	python3 tools/check_look.py --look "$probe" -q \
+		/tmp/pf_cyc_0.0.png /tmp/pf_cyc_0.25.png /tmp/pf_cyc_0.5.png /tmp/pf_cyc_0.75.png
+	echo
+	python3 tools/imdiff.py --mode colour --label "cycling '$ramp': t=0.0 vs t=0.5" \
+		--a /tmp/pf_cyc_0.0.png --b /tmp/pf_cyc_0.5.png
+	echo
+	python3 - <<-'EOF'
+	import sys
+	sys.path.insert(0, "tools")
+	import png
+	a = png.read("/tmp/pf_cyc_0.0.png"); b = png.read("/tmp/pf_cyc_0.5.png")
+	moved = sum(1 for i in range(0, len(a.px), 4) if a.px[i:i+3] != b.px[i:i+3])
+	if moved == 0:
+	    print("DEAD: the frame is identical across cycle steps. Nothing is cycling.")
+	    sys.exit(1)
+	print("ok -- %d pixels turn with the clock, and every step is on-palette" % moved)
+	EOF
+	python3 tools/sheet.py --out /tmp/pf_cycle_sheet.png --zoom 1 --columns 2 \
+		/tmp/pf_cyc_0.0.png /tmp/pf_cyc_0.25.png /tmp/pf_cyc_0.5.png /tmp/pf_cyc_0.75.png >/dev/null
+	echo "open /tmp/pf_cycle_sheet.png -- four steps of the cycle"
+	;;
+highlight)
+	# Discrete speculars: a hard SHAPE at the top of a form, not a gloss.
+	#
+	# Everything here is specular_disabled, because the roughness channel
+	# carries the ramp id -- so without this every surface is perfectly matte
+	# and wet stone, polished metal and an eye all read the same. The highlight
+	# is a step UP the material's own ramp, so it is a palette colour with a
+	# hard edge rather than a bright blob.
+	need_godot
+	"$GODOT" --path "$PROJECT" -- --rig three_quarter --shot /tmp/pf_hl_on.png >/dev/null
+	"$GODOT" --path "$PROJECT" -- --rig three_quarter --no-specular --shot /tmp/pf_hl_off.png >/dev/null
+	"$GODOT" --path "$PROJECT" -- --rig three_quarter --debug 8 --shot /tmp/pf_hl_dbg.png >/dev/null
+	echo
+	python3 tools/check_look.py --look "$LOOK" -q /tmp/pf_hl_on.png
+	echo
+	python3 - <<-'EOF'
+	import sys
+	sys.path.insert(0, "tools")
+	import png
+	a = png.read("/tmp/pf_hl_off.png"); b = png.read("/tmp/pf_hl_on.png")
+	n = len(a.px) // 4
+	moved = sum(1 for i in range(0, len(a.px), 4) if a.px[i:i+3] != b.px[i:i+3])
+	pct = moved * 100.0 / n
+	print("highlights moved %d of %d pixels (%.2f%%)" % (moved, n, pct))
+	if moved == 0:
+	    print("DEAD: no material in the library has a `specular`, or it is not")
+	    print("reaching the frame. The library is look/materials.json.")
+	    sys.exit(1)
+	if pct > 5.0:
+	    print("TOO MUCH: a highlight is a few pixels at the top of a form, not a")
+	    print("lit region. Raise `specular_tight` on the material.")
+	    sys.exit(1)
+	print("ok -- small enough to read as a highlight")
+	EOF
+	python3 tools/crop.py --in /tmp/pf_hl_on.png --out /tmp/pf_hl_zoom.png \
+		--x 250 --y 120 --w 110 --h 70 --zoom 5 >/dev/null
+	echo "open /tmp/pf_hl_zoom.png"
 	;;
 selftest)
 	exec python3 tools/selftest.py "$@"

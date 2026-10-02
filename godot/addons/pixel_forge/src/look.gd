@@ -134,6 +134,26 @@ func ramp_span(id: int) -> Vector2i:
 func ramp_names() -> Array:
 	return _ramp_index.keys()
 
+func palette_entry(i: int) -> Color:
+	## One palette entry, as a Color. For a PixelLight taking its colour from
+	## the ramp it paints with, so a light cannot aim the frame at a colour the
+	## palette does not contain.
+	var hexes: Array = data["quantize"]["palette_colors"]
+	if i < 0 or i >= hexes.size():
+		return Color.MAGENTA
+	return Color(String(hexes[i]))
+
+static func ramp_names_on_disk() -> PackedStringArray:
+	## The palette's ramp names without building a Look, for the editor
+	## dropdown -- PixelLight needs them before there is a running stage.
+	var parsed := read_json(resolve(PATH), "look")
+	var out := PackedStringArray()
+	var q = parsed.get("quantize", {})
+	for r in q.get("palette_ramps", []):
+		if r is Dictionary and r.has("name"):
+			out.append(String(r["name"]))
+	return out
+
 static func _build_palette(hexes: Array) -> ImageTexture:
 	## The palette as an Nx1 texture, built here rather than imported.
 	## FORMAT_RGBA8 is not an sRGB format as far as the renderer is concerned,

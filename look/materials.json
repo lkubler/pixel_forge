@@ -74,7 +74,9 @@
       "albedo": "#bf6243",
       "tint": "#d9ad8f",
       "tint_mix": 0.25,
-      "ramp": "clay"
+      "ramp": "clay",
+      "specular": 0.6,
+      "specular_tight": 40.0
     },
     "water": {
       "shader": "water",

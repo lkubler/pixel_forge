@@ -229,28 +229,51 @@ func _build_profiles() -> void:
 			var pr: Array = d["posterize_range"]
 			lo = float(pr[0])
 			hi = float(pr[1])
+		# How hard this material catches the key light, and how tight the
+		# highlight is. 0 strength means none, which is the default and is right
+		# for almost everything: a highlight on stone, earth or bark reads as a
+		# mistake. It is for what is wet, polished or metal.
+		var spec := float(d.get("specular", 0.0))
+		# Stored as a byte over a 0..64 range, because the useful span of a
+		# Blinn exponent here is narrow and a byte of 0..255 would spend most of
+		# its resolution on values that all look identical.
+		var tight := clampf(float(d.get("specular_tight", 24.0)) / 64.0, 0.0, 1.0)
 		_profile_index[String(name)] = _profiles.size()
 		_profiles.append({"name": String(name), "start": span.x, "count": span.y,
-						  "lo": lo, "hi": hi})
+						  "lo": lo, "hi": hi,
+						  "spec": clampf(spec, 0.0, 1.0), "spec_tight": tight})
 	_profile_dirty = true
 
 func profile_id(name: String) -> int:
 	return int(_profile_index.get(name, -1))
 
 func profiles() -> Texture2D:
-	## r = first palette entry of the ramp, g = how many (0 for no ramp),
+	## One column per material, TWO rows.
+	##
+	## Row 0: r = first palette entry of the ramp, g = how many (0 for no ramp),
 	## b and a = the lightness range the bands are spent across, as bytes, with
 	## a of 0 meaning "use the look's global range".
+	##
+	## Row 1: r = specular strength, g = tightness, both as bytes. A second row
+	## rather than a second texture because row 0 has no channel left -- and
+	## rather than a second pass because a highlight is a property of the
+	## MATERIAL, which is a thing the post pass can already look up by the id
+	## riding the roughness channel. The alternative was giving the surface
+	## shader a light() function, which would mean reimplementing Godot's whole
+	## lighting model to add one term to it.
 	if _profile_tex and not _profile_dirty:
 		return _profile_tex
 	if _profiles.is_empty():
 		return null
-	var img := Image.create(_profiles.size(), 1, false, Image.FORMAT_RGBA8)
+	var img := Image.create(_profiles.size(), 2, false, Image.FORMAT_RGBA8)
 	for i in _profiles.size():
 		var p: Dictionary = _profiles[i]
 		img.set_pixel(i, 0, Color8(int(p["start"]), int(p["count"]),
 								   int(round(float(p["lo"]) * 255.0)),
 								   int(round(float(p["hi"]) * 255.0))))
+		img.set_pixel(i, 1, Color8(int(round(float(p["spec"]) * 255.0)),
+								   int(round(float(p["spec_tight"]) * 255.0)),
+								   0, 255))
 	_profile_tex = ImageTexture.create_from_image(img)
 	_profile_dirty = false
 	return _profile_tex

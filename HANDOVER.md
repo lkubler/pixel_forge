@@ -233,6 +233,59 @@ touch any of it, deliberately.
 
 ---
 
+## Four features the look gained after the sweep
+
+Built in response to "features that improve the product -- a stylized, nice
+looking and distinct game and art style", and they share one idea. Every one of
+them moves a PALETTE INDEX rather than a colour, which is what the outline pass
+already did and what makes them compose: a pixel lands on its material's ramp
+entry, minus contact steps, minus an outline, plus a highlight, plus a lit rim,
+clamped to the ramp. So each is a colour somebody chose by construction and no
+combination of them can take a frame off-palette.
+
+**A light can change a colour.** The one that matters most for a side-on game
+underground. A surface snaps within the run of entries its material named, so a
+warm torch on green grass could only make BRIGHTER GREEN -- measured, 7144
+pixels added to the foliage ramp and 183 taken away from the warm accent ramp.
+A light now names a ramp and that ramp joins the set the post pass always
+searches; the lighting decides per pixel which surfaces are near enough to land
+there. No light knows about any other, so two overlapping coloured lights simply
+both compete. `PixelLight` is the node; `./check.sh torch` is the proof.
+
+**Contact shading.** `./check.sh contact`. See the decision below for why this
+rather than more lights.
+
+**Palette cycling.** `./check.sh cycle`. Off by default and must stay so: a ramp
+that cycles has to be ORDERED for it. A dark-to-light ramp reads as a wave
+travelling through a surface; a ramp of unrelated colours reads as flicker.
+
+**Discrete highlights.** `./check.sh highlight`. Off for every material except
+`clay` in the demo library, and that is the right default -- a highlight on
+stone, earth or bark reads as a mistake. It is for what is wet, polished, metal
+or alive.
+
+### What this did NOT fix, and what would
+
+The walker is still one flat mass of its material, which is the thing
+`./check.sh character` found and the reason the rim light was wired at all. None
+of the four fixes it and none of them could, because the cause is geometric: a
+flat-shaded box has ONE normal per face, so the torso is a single plane and
+there is nothing for any light to vary across. The three candidates, none of
+them tried:
+
+- **Bevel the geometry.** A torso with three faces instead of one has three
+  values. Cheapest in code, most expensive in modelling, and it is what the
+  `docs/modelling.md` guidance would have to say.
+- **Interior form lines.** `is_edge` already finds normal discontinuities inside
+  a silhouette; `outline.skip_contrast` throws many of them away. Drawing the
+  interior ones with a different rule from the silhouette ones is a small change
+  to a pass that already exists.
+- **Curvature from the depth buffer**, shading by it rather than by the normal.
+  The most general and the least predictable.
+
+This is an art decision before it is a code one, and it wants a real character
+to judge against rather than the test walker.
+
 ## The art direction still to do
 
 The owner's instruction, and it is the right one to start from:
@@ -430,6 +483,41 @@ build rather than a degradation to apologise for.
   bundled interpreter, and a pipeline needing `pip install` before it can check
   a PNG is a pipeline nobody runs.
 
+### Decisions the features made
+
+- **A light names a RAMP, and that is the whole mechanism.** Not a light mask,
+  not a per-light pass, not a position handed to the shader. The lit colour
+  already encodes which lights reached a pixel; all the ramp does is give that
+  colour somewhere legal to go. This falls straight out of the sky ramp, which
+  exists for the identical reason -- haze also needed somewhere legal to land --
+  and it means two overlapping coloured lights need no rule for combining,
+  because the nearest-in-Oklab contest already decides. Four open ramps, shared
+  across every light that names one, because each is searched on every ramped
+  pixel.
+- **A light's colour comes from its ramp by default.** `color_from_ramp` is on,
+  and it is the point rather than a convenience: a light whose colour is an
+  entry of the ramp it paints with cannot aim the frame at a colour the palette
+  does not contain, which is the failure `./check.sh pairing` exists to catch.
+- **Contact shading rather than more lights, for form.** Measured before
+  deciding: a rim light swept from 1.1 to 16.0 energy moved 12 pixels on the
+  walker and then stopped moving any, because flat-shaded geometry has one
+  normal per face and there is nothing to graze. Occlusion does not care about
+  normals, which is exactly why it works here and why a pixel artist reaches for
+  it first.
+- **Occlusion is measured against the TANGENT PLANE, never against depth.** The
+  depth version is not merely cruder, it is qualitatively wrong: on a plane
+  tilted away from the camera half of any sample ring is genuinely nearer, so
+  every receding surface reads as a crevice whatever the bias. It fired on 32%
+  of the demo frame. This is the one place in the post pass where the obvious
+  comparison cannot be rescued by tuning.
+- **The rim light is wired, and it is not the answer to anything.** Every look
+  file had described one since the light rig was written and nothing read it, so
+  consuming it is right. But its authored angle -- azimuth 168 -- is behind a
+  camera that sits at azimuth 0, so it lit faces the camera cannot see, and even
+  aimed at 30-60 it reaches 0.35% of a frame. Keep it for a three-quarter rig,
+  do not expect it to separate limbs, and see the geometric note above for what
+  would.
+
 ### Decisions the sweep made
 
 - **`godot/project.godot` cannot hold documentation, and `plugin.gd` is the
@@ -506,6 +594,11 @@ build rather than a degradation to apologise for.
 ./check.sh debug ramps       # which ramp each pixel snapped within
 ./check.sh debug edges       # outlines drawn (white) vs skipped (grey)
 ./check.sh character         # the rigged walker, stepped and measured
+./check.sh torch             # a coloured light that can CHANGE a colour
+./check.sh contact           # darkening where forms meet
+./check.sh cycle             # palette cycling, four steps
+./check.sh highlight         # discrete speculars
+./check.sh debug contact     # what the occlusion pass found -- lines, not slabs
 ./check.sh slots             # one object, several material slots
 ./check.sh pairing           # does each look aim at colours it HAS
 ./check.sh level            # a level survives being saved and reloaded

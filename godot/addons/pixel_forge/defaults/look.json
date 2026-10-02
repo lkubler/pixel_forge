@@ -145,6 +145,22 @@
     "_lit_rim_note": "A light rim on the side of an edge that faces the key light, instead of the same dark line all the way round. Dark where the form turns away, bright where it catches the light -- which is what a drawn outline does and what does more for volume than another shading band would.",
     "_skip_contrast_note": "Skip the outline where the LIT frame already has this much lightness difference across the edge, in Oklab L. An outline between a bright sky and a dark tree draws a line that was already there, and at this resolution that reads as a thickened silhouette rather than as definition. 0 never skips. Measured on grove, out of 3625 edges found: 0.20 throws away 57% and the trees read flat, 0.30 throws away 41%, 0.40 throws away 10% and removes essentially only the ones against the sky. `./check.sh debug edges` shows drawn in white and skipped in grey."
   },
+  "contact": {
+    "enabled": true,
+    "radius_px": 2.0,
+    "range": 1.5,
+    "bias": 0.02,
+    "threshold": 0.3,
+    "threshold2": 0.7,
+    "darken_L": 0.1,
+    "_note": "Darken where forms MEET, as a step down the material's own ramp. A flat-shaded box lit by a directional light has one value per face, so no light can give a torso volume -- measured on the walker, a rim light from 1.1 to 16.0 energy moved 12 pixels and then stopped. A pixel artist darkens the neck, the armpit and the gap between the legs instead, which is occlusion and does not care about normals. radius_px is how wide a contact reads, in PIXELS, so 2 is two pixels at any authoring scale. range throws out a neighbour that is far nearer: that is a silhouette and belongs to the outline pass, and without the cutoff every silhouette gets a second dark halo inside it. `./check.sh debug contact` shows one step as mid grey and two as white."
+  },
+  "cycle": {
+    "enabled": false,
+    "ramp": "",
+    "fps": 4.0,
+    "_note": "Palette cycling: the index a pixel snapped to stays put and the COLOUR AT IT rotates within this ramp. The oldest animation technique there is, and one that only exists in an indexed pipeline -- which this is, all the way to the last instruction. Nothing moves, no geometry is touched, and the frame cannot leave the palette because rotating within a ramp only ever lands on another entry of that ramp. For flowing water, lava, a torch's flicker or a rune that pulses. fps is steps per second of STEPPED time, so it steps with everything else; negative runs it backwards. Off by default because a ramp that cycles must be ordered for it -- a dark-to-light ramp reads as a wave travelling through the surface, and a ramp of unrelated colours reads as flicker."
+  },
   "animation": {
     "fps": 12,
     "enabled": true,

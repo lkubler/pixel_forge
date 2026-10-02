@@ -43,6 +43,15 @@ const RIG_FALLBACK := "res://addons/pixel_forge/defaults/rigs/"
 ## How pixely, overriding the look's own `authoring.scale`. 0 means use the
 ## look's.
 @export var scale_override: float = 0.0
+## The third light, from the look's `light.rim` block. A look without one has
+## no rim light; this switch is for judging what it contributes, because a
+## feature with no way to turn it off has no way to prove it is doing anything.
+@export var rim_light_enabled: bool = true
+## Override the look's rim energy, for sweeping it. 0 means use the look's.
+var rim_energy_override: float = 0.0
+## Override the look's rim angles, for aiming it. NAN means use the look's.
+var rim_azimuth_override: float = NAN
+var rim_elevation_override: float = NAN
 ## Build everything on _ready(). The demo harness turns this off because it
 ## overrides the rig, the resolution and the scale from the command line and
 ## has to do so between construction and build.
@@ -66,6 +75,10 @@ var post: PixelPost
 ## direction to decide which side of an edge is lit.
 var key_light: DirectionalLight3D
 var display: TextureRect
+
+## The ramp the look's rim light names, if any. Registered with the post pass
+## once there is one.
+var rim_ramp: String = ""
 
 var _built := false
 
@@ -105,6 +118,7 @@ func autobuild() -> void:
 	if lights_from_look:
 		build_lights(look)
 	attach_post(look)
+	attach_lights(world)
 	mats.set_frame(frame)
 	camera.aim_at(target, float(rig.get("distance", 12.0)))
 
@@ -300,6 +314,47 @@ func build_lights(look_in: Look) -> void:
 	fill.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 	world.add_child(fill)
 
+	# The RIM light, which every look file in this repo has described since the
+	# day the light rig was written and which nothing ever read. build_lights
+	# consumed `key` and `fill` and stopped; `light.rim` sat in all five looks
+	# with an elevation, an azimuth, an energy and a colour, doing nothing.
+	#
+	# It is the answer to the one thing `./check.sh character` found and could
+	# not fix: "a character needs more tonal separation than a landscape -- the
+	# figure is one flat mass of its material and the light rim is doing all the
+	# limb separation". That note means outline.lit_rim, a shader trick on the
+	# SILHOUETTE. A real third light separates a near limb from a far one in the
+	# interior of a shape, where an outline pass has no edge to find.
+	#
+	# No shadows, deliberately. A third shadow-casting light at 320x180 puts a
+	# second set of hard edges across every surface and the frame stops reading
+	# as one scene lit once. The rim's job is to describe form, and a shadow
+	# describes occlusion.
+	#
+	# Absent from a look, there is simply no rim light -- which is what a look
+	# that wants the flatter two-light rig does.
+	if l.has("rim") and rim_light_enabled:
+		var r: Dictionary = l["rim"]
+		var rim := DirectionalLight3D.new()
+		rim.light_color = Look.color_of(String(r.get("color", "#ffffff")))
+		rim.light_energy = (rim_energy_override
+			if rim_energy_override > 0.0 else float(r.get("energy", 1.0))) * 0.5
+		var rim_el := (rim_elevation_override if not is_nan(rim_elevation_override)
+			else float(r.get("elevation_deg", -8.0)))
+		var rim_az := (rim_azimuth_override if not is_nan(rim_azimuth_override)
+			else float(r.get("azimuth_deg", 168.0)))
+		rim.rotation_degrees = Vector3(-rim_el, rim_az, 0.0)
+		rim.shadow_enabled = false
+		rim.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+		world.add_child(rim)
+		# A directional light can name a ramp exactly as a PixelLight does.
+		# The open-ramp mechanism is not specific to point lights, and the rim
+		# is the light that needs it most: at 320x180, inside a 27px figure,
+		# separating a near limb from a far one by HUE reads where separating
+		# them by lightness does not -- a band boundary is a cliff, so a rim
+		# that only brightens either crosses one or does nothing at all.
+		rim_ramp = String(r.get("ramp", ""))
+
 func attach_post(look_in: Look) -> void:
 	post = PixelPost.new()
 	world.add_child(post)
@@ -307,6 +362,31 @@ func attach_post(look_in: Look) -> void:
 	post.key_light = key_light
 	post.mats = mats
 	post.push_uniforms()
+
+func attach_lights(node: Node) -> int:
+	## Hand every PixelLight under `node` the look and the post pass.
+	##
+	## Done here rather than in each light's own _ready, for the reason
+	## apply_materials is: a child is ready before its parent, so at the moment
+	## a light wakes up there is no stage, no look and no list of ramps to check
+	## its own against. Returns how many were attached.
+	if post == null or look == null:
+		return 0
+	var n := 0
+	if rim_ramp != "":
+		post.add_open_ramp(rim_ramp)
+	for light in _find_lights(node):
+		light.attach(post, look)
+		n += 1
+	return n
+
+static func _find_lights(node: Node) -> Array[PixelLight]:
+	var out: Array[PixelLight] = []
+	if node is PixelLight:
+		out.append(node)
+	for child in node.get_children():
+		out.append_array(_find_lights(child))
+	return out
 
 func material(name: String) -> ShaderMaterial:
 	## The material library by name. A surface in this pipeline is a NAME and a

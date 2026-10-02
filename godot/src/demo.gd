@@ -13,7 +13,7 @@ extends Node
 
 const RIG_DIR := "res://look/rigs/"
 const RIG_ORDER := ["side_on", "three_quarter", "isometric"]
-const DEBUG_NAMES := ["look", "edges", "depth", "normals", "mask", "lit", "ramps"]
+const DEBUG_NAMES := ["look", "edges", "depth", "normals", "mask", "lit", "ramps", "contact", "highlight"]
 
 var look: Look
 var mats: Materials
@@ -104,6 +104,13 @@ func _build(rig_name: String) -> void:
 	stage.autobuild_enabled = false
 	stage.mats = mats
 	stage.subpixel = not args.has("no-subpixel")
+	stage.rim_light_enabled = not args.has("no-rim")
+	if args.has("rim-energy"):
+		stage.rim_energy_override = float(args["rim-energy"])
+	if args.has("rim-azimuth"):
+		stage.rim_azimuth_override = float(args["rim-azimuth"])
+	if args.has("rim-elevation"):
+		stage.rim_elevation_override = float(args["rim-elevation"])
 	add_child(stage)
 	stage.build(look, rig, get_window().size)
 	stage.camera.snap = not args.has("no-snap")
@@ -156,6 +163,7 @@ func _build(rig_name: String) -> void:
 
 	if not args.has("no-post"):
 		stage.attach_post(look)
+		stage.attach_lights(stage.world)
 	mats.set_frame(stage.frame)
 	if stage.post:
 		stage.post.quantize_enabled = not args.has("raw")
@@ -167,6 +175,9 @@ func _build(rig_name: String) -> void:
 		if args.has("albedo-linear"):
 			stage.post.albedo_linear = String(args["albedo-linear"]) == "1"
 		stage.post.atmosphere_enabled = not args.has("no-atmosphere")
+		stage.post.contact_enabled = not args.has("no-contact")
+		stage.post.cycling_enabled = not args.has("no-cycle")
+		stage.post.specular_enabled = not args.has("no-specular")
 		stage.post.ramps_enabled = not args.has("no-ramps")
 		stage.post.push_uniforms()
 	if args.has("no-textures"):
@@ -342,6 +353,18 @@ func _build_scene() -> void:
 	var haze := BoxMesh.new()
 	haze.size = Vector3(24, 10, 0.5)
 	_put(haze, Vector3(0, 4.0, -5.0), "flat", false)
+
+	# A PixelLight, for `./check.sh torch`. Named rather than placed in the
+	# scene so the showcase renders do not move, and so the feature has an off
+	# switch to be measured against.
+	if args.has("torch"):
+		var torch := PixelLight.new()
+		torch.ramp = String(args.get("torch", "accent"))
+		torch.omni_range = float(args.get("torch-range", 7.0))
+		torch.light_energy = float(args.get("torch-energy", 8.0))
+		torch.position = Vector3(-2.0, 1.4, 2.2)
+		torch.shadow_enabled = true
+		stage.level.add_child(torch)
 
 	var torus := TorusMesh.new()
 	torus.inner_radius = 0.35

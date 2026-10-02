@@ -108,12 +108,19 @@ func autobuild() -> void:
 	mats.set_frame(frame)
 	camera.aim_at(target, float(rig.get("distance", 12.0)))
 
-func apply_materials(node: Node) -> void:
-	## Give every PixelMesh under `node` its material from this stage's look.
-	if node is PixelMesh:
-		node.apply(mats)
-	for child in node.get_children():
-		apply_materials(child)
+func apply_materials(node: Node) -> Dictionary:
+	## Give everything under `node` its materials.
+	##
+	## ONE walk, done by Materials. An earlier version recursed here as well as
+	## inside apply_to, so every node was reprocessed once per level of depth
+	## above it -- fine on a flat scene and a hang on a skeleton.
+	##
+	## A PixelMesh says which material it wants and is honoured as-is.
+	## Everything else -- a glTF somebody dropped in, a primitive built in code
+	## -- is resolved per SURFACE: the surface material's own name, then the
+	## `thing__material` object-name convention, then the nearest library
+	## material by colour.
+	return mats.apply_to(node)
 
 static func load_rig(name: String) -> Dictionary:
 	## The project's rig if it has one, the addon's otherwise.

@@ -70,12 +70,13 @@ def report(path, verbose=False):
             for name in sorted(targets):
                 print("      %-12s %s" % (name, ",".join(sorted(set(targets[name])))))
 
-    # Materials are supposed to be absent: the whole asset contract here is
-    # that geometry carries a NAME and the look decides what it means.
+    # Materials are expected now, but only for their NAMES. The look decides
+    # what a name means; a glTF material's colour is read only as a last-resort
+    # hint when its name is one the library does not have.
     mats = g.get("materials", [])
     if mats:
-        print("  materials    %d   <- expected 0; this pipeline looks names up"
-              % len(mats))
+        print("  materials    %d   (read for their names: %s)"
+              % (len(mats), ", ".join(m.get("name", "?") for m in mats[:6])))
     named = [n.get("name", "") for n in nodes if "__" in n.get("name", "")]
     if named:
         print("  name__material nodes  %d  e.g. %s" % (len(named), named[0]))

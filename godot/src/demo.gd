@@ -118,7 +118,21 @@ func _build(rig_name: String) -> void:
 	stage.camera.aim_at(target, float(rig.get("distance", 12.0)))
 
 	stage.build_lights(look)
-	if args.has("load-level"):
+	if args.has("asset"):
+		# Drop an arbitrary glTF in and let the library resolve it. This is the
+		# path art from anywhere takes: no naming convention required, the
+		# material names on its surfaces are read, and anything unrecognised
+		# falls back to the nearest library material by colour.
+		var packed: PackedScene = load(String(args["asset"]))
+		assert(packed != null, "no asset at %s" % args["asset"])
+		var inst := packed.instantiate()
+		stage.level.add_child(inst)
+		var stats: Dictionary = mats.apply_to(inst)
+		print("[asset] %s: %d surfaces -- %d by material name, %d by object name, %d by colour%s"
+			% [args["asset"], stats["surfaces"], stats["by_name"], stats["by_hint"],
+			   stats["by_colour"],
+			   "" if stats["unknown"].is_empty() else "  UNRESOLVED: " + str(stats["unknown"].keys())])
+	elif args.has("load-level"):
 		var loaded := PixelLevel.load_level(String(args["load-level"]), stage.world)
 		assert(loaded != null, "no level at %s" % args["load-level"])
 		stage.level.queue_free()

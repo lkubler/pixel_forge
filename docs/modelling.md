@@ -89,64 +89,71 @@ outline pass is looking for. A chamfer gives you a drawn line for free; a
 rounded bevel gives you nothing and costs polygons. A smooth-shaded low-poly
 model loses most of its own outlines and reads as a blob.
 
-### 3. Split the mesh where the colour changes
+### 3. Give it a material per colour
 
-A material applies to a whole mesh, so **two colours means two meshes.** That
-is the only reason to split a model.
-
-Do not paint it, do not vertex-colour it, do not pick colours per object. Name
-a material and the look decides what that means — which is what lets the same
-model work in two games with different palettes.
-
-#### What "split the mesh" actually means
-
-One Blender **object** becomes one glTF node, becomes one `MeshInstance3D`,
-takes exactly **one material**. The material is named in the object's own name,
-after a double underscore.
-
-So a model is not a mesh — it is a group of objects, one per colour. A tree in
-`grove` is four of them:
+Model the whole chair as **one object** and give it a **material slot per
+colour**, named after a library material:
 
 ```
-oak_trunk__bark
-oak_canopy0__foliage
-oak_canopy1__foliage
-oak_canopy2__foliage
+chair          one object
+  slot "wood"    the legs
+  slot "cloth"   the seat
 ```
 
-Export them together, and the Godot side splits each name on the `__` and looks
-the second half up in the material library.
+That is it. The runtime reads the material NAME off each surface and looks it
+up, so one mesh can carry as many colours as it has slots. Do not paint it, do
+not vertex-colour it, do not pick shades: the name is the whole instruction and
+the look decides what it means.
 
-**Blender material slots do not work.** The exporter is run with
-`export_materials="NONE"`, and the runtime assigns with `material_override`,
-which replaces every surface on a mesh at once. Two slots on one object get you
-one material, silently. Colour regions have to be separate objects.
+#### How a surface finds its material
+
+Three answers, tried in order:
+
+1. **The surface material's name.** Name a slot `wood` and it takes the
+   library's `wood`. This is the path to use.
+2. **The object name**, `thing__material`, split on the double underscore.
+   Still supported — it is how this repo's own generated scenes are built —
+   and it applies to the whole object.
+3. **The nearest library material by colour**, in Oklab. A slot called
+   `some_metal_thing` coloured grey lands on the library's grey. This is what
+   makes art from an asset pack usable without a mapping table written by
+   hand: make it roughly the right colour and the project's palette supplies
+   the exact one.
+
+Name before colour, and that order matters. A name survives a change of
+palette and a colour does not — `bark` still means bark when the forest becomes
+a moon, while `#8B5A2B` just finds whatever is least unlike it. A name also
+carries what a colour cannot: a material here is a colour AND a pattern AND a
+ramp, and no shade of brown says whether you meant planks or earth.
+
+So use colour matching as what it is — a fallback that gets borrowed art
+working in one step — and name your own slots.
+
+`./check.sh slots` builds `blender/make_chair.py`, one object with three slots,
+and asserts that two resolve by name and one by colour.
 
 #### Objects with lots of colours: buttons, panels, furniture
 
-Three strategies, and the right one is decided by **how big the colour region
-is on screen**, not by how it was modelled.
+A slot per colour is cheap, but it is not free: each one is a separate surface
+and a separate draw call. The question is still whether the colour region is
+worth having at all.
 
 | the region is | do this |
 |---|---|
-| its own shape, ~4px or more | a separate object with its own material |
+| its own shape, ~4px or more | a material slot of its own |
 | several small marks on one flat face | one quad with a motif texture |
 | under ~2px | leave it out |
 
-A chair with wooden legs and a fabric seat is **two objects** —
-`chair_frame__wood` and `chair_seat__cloth`. A table with a metal base and a
-timber top is two. That is the common case and it is as simple as it sounds.
+A chair with wooden legs and a fabric seat is one object with two slots. A
+control panel with eight buttons and a readout is **not** nine slots — at 32
+pixels per unit those buttons are one or two pixels each. Make the panel face a
+quad with an authored texture instead; that is the motif case, and it is what
+the asset packs do for every panel line, stripe and warning light they have.
 
-A control panel with eight buttons and a readout is **not** ten objects. At 32
-pixels per unit those buttons are one or two pixels each; modelling them buys
-geometry nobody can see and ten draw calls. Make the panel face a quad with an
-authored texture instead — that is exactly the motif case, and it is what the
-KayKit packs do for every panel line, stripe and warning light they have.
-
-The decision is the same one as everywhere else in this document: **does it
-change the silhouette?** A handle that sticks out is an object. A painted
-stripe is a texture. A button flush with a panel is a texture. A button that
-protrudes far enough to break the outline is an object again.
+The test is the same as everywhere else: **does it change the silhouette?** A
+handle that sticks out is geometry. A painted stripe is a texture. A button
+flush with a panel is a texture. A button that protrudes far enough to break
+the outline is geometry again.
 
 ### 4. Let the material do the surface
 
@@ -187,6 +194,13 @@ Three rules, all learned by getting them wrong:
 - **Ground wants a ramp *and* a pattern.** It is one flat colour over a large
   area, so it needs a ramp to stay coherent and a procedural pattern to stop
   reading as paper.
+- **Check a material against what is BEHIND it, not against the palette
+  strip.** This mistake has now been made three times here: a character put on
+  the ground's ramp and vanished into the floor, water put on the sky's, and a
+  chair's seat put on the sky's so it came out the colour of the background it
+  stood against. Every one of them passed the palette check while being
+  invisible, because landing on the wrong palette entry is still landing on a
+  palette entry.
 - **A motif wants no ramp at all.** A ramp constrains a surface to one coherent
   run, which is right for a material that *is* one colour and exactly wrong for
   a texture whose job is to carry several. The sign was first given the `wood`
@@ -217,6 +231,7 @@ Worth stating explicitly, because they are most of what modelling usually
 costs and none of them apply here:
 
 - unwrap UVs
+- split a model into one object per colour
 - paint or bake textures
 - bake ambient occlusion, lightmaps or normal maps
 - smooth-shade or set up smoothing groups

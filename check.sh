@@ -35,6 +35,8 @@
 #                                    #   reach the frame, and stay on-palette
 #   ./check.sh level                 # a level survives being written out as a
 #                                    #   .tscn and read back
+#   ./check.sh slots                 # one object, several material slots:
+#                                    #   does a chair come out the right colours
 #   ./check.sh selftest              # the reference chain, no GPU needed
 #   ./check.sh palette ../greenhouse_idle/sprites    # what colours is art made of
 #   ./check.sh reduce 32 <paths>     # ...cut them down to a palette
@@ -347,6 +349,52 @@ oracle)
 	;;
 look)
 	exec python3 tools/check_look.py --look "$LOOK" "$@"
+	;;
+slots)
+	# One object carrying several colours, which is how anybody who models
+	# actually works.
+	#
+	# A chair with wooden legs and a fabric seat used to have to be two
+	# separate Blender objects, because materials were assigned per
+	# MeshInstance3D from the `thing__material` object name. That was never a
+	# property of the look -- only of how this happened to assign -- and it is
+	# the single most artificial thing the pipeline asked of a modeller.
+	#
+	# blender/make_chair.py builds ONE object with three slots. Two are named
+	# after library materials and must resolve by name. The third is called
+	# `some_metal_thing`, which no library has, and must resolve to the nearest
+	# library material BY COLOUR -- the fallback that makes art from an asset
+	# pack usable without a mapping table written by hand.
+	need_godot
+	[ -x "$BLENDER" ] || { echo "Blender not found at $BLENDER -- set BLENDER=/path/to/blender" >&2; exit 1; }
+	"$BLENDER" --background --python blender/make_chair.py -- \
+		--out godot/assets 2>&1 | grep pixel_forge
+	"$GODOT" --headless --path "$PROJECT" --import >/dev/null 2>&1 || true
+	python3 tools/gltf.py godot/assets/chair.glb
+	echo
+	"$GODOT" --path "$PROJECT" -- --asset res://assets/chair.glb \
+		--rig three_quarter --shot /tmp/pf_chair.png 2>&1 \
+		| grep -E "asset\]|pixel_forge\]" | tee /tmp/pf_slots.txt
+	echo
+	python3 tools/check_look.py --look "$LOOK" -q /tmp/pf_chair.png
+	python3 - <<-'EOF'
+	import re, sys
+	line = open("/tmp/pf_slots.txt").read()
+	m = re.search(r"(\d+) surfaces -- (\d+) by material name, (\d+) by object name, (\d+) by colour", line)
+	if not m:
+	    sys.exit("could not read the resolution counts")
+	total, by_name, by_hint, by_colour = (int(x) for x in m.groups())
+	ok = True
+	if total != 3:
+	    print("FAIL: %d surfaces resolved, wanted 3 -- a slot got no material" % total); ok = False
+	if by_name != 2:
+	    print("FAIL: %d matched by material name, wanted 2 (wood, cloth)" % by_name); ok = False
+	if by_colour != 1:
+	    print("FAIL: %d matched by colour, wanted 1 (some_metal_thing)" % by_colour); ok = False
+	if ok:
+	    print("ok -- one object, three slots: two resolved by name and one by colour")
+	sys.exit(0 if ok else 1)
+	EOF
 	;;
 level)
 	# Levels as ordinary Godot scenes, round-tripped.

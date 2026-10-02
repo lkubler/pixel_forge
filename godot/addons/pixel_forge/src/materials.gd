@@ -39,6 +39,7 @@ var _profiles: Array = []
 var _profile_tex: ImageTexture
 var _profile_dirty := true
 var _profile_index: Dictionary = {}
+var _nearest_cache: Dictionary = {}
 var _tpu: float
 
 var _look: Look
@@ -223,6 +224,104 @@ func profiles() -> Texture2D:
 
 func profile_count() -> int:
 	return _profiles.size()
+
+func library_name_for(surface: Material, hint := "") -> String:
+	## Which library material a glTF surface should take.
+	##
+	## Three answers, tried in order, and the order is the whole design:
+	##
+	##   1. the surface material's NAME. Model a chair as one object with slots
+	##      called `wood` and `cloth` and it just works -- which is how anybody
+	##      who models actually works, and the convention of splitting a model
+	##      into one object per colour was never anything but an artefact of
+	##      how this used to assign materials.
+	##   2. the name passed in, from the `thing__material` object-name
+	##      convention. Still supported; it is how this repo's own assets are
+	##      built and it costs nothing to keep.
+	##   3. the nearest library material by COLOUR. For art that arrives with
+	##      names no library has -- every asset pack ever -- "some kind of
+	##      brown" is enough to land on the project's brown.
+	##
+	## Name before colour, and not the other way round, because a name survives
+	## a change of palette and a colour does not. `bark` still means bark when
+	## the forest becomes a moon; #8B5A2B means nothing there, and will find
+	## whatever happens to be least unlike it. A name also carries what a
+	## colour cannot: a material here is a colour AND a pattern AND a ramp, and
+	## no shade of brown says whether you meant planks or earth.
+	if surface and _defs.has(surface.resource_name):
+		return String(surface.resource_name)
+	if hint != "" and _defs.has(hint):
+		return hint
+	if surface is StandardMaterial3D:
+		return nearest_by_colour((surface as StandardMaterial3D).albedo_color)
+	return ""
+
+func nearest_by_colour(c: Color) -> String:
+	## The library material whose albedo is closest in Oklab.
+	##
+	## Oklab rather than RGB because RGB distance does not match what a person
+	## means by "closest colour" -- the same reason the palette snap works in
+	## Oklab, and the same function doing it.
+	if _nearest_cache.has(c):
+		return _nearest_cache[c]
+	var want := Look.srgb_to_oklab(c)
+	var best := 1e9
+	var chosen := ""
+	for name in _defs:
+		var d: Dictionary = _defs[name]
+		# A material with no albedo of its own -- water, a textured motif --
+		# has no colour to be matched against and is skipped. Matching a chair
+		# onto the water material because both are blue-ish is the kind of
+		# answer that is worse than no answer.
+		if not d.has("albedo"):
+			continue
+		var lab := Look.srgb_to_oklab(Look.color_of(String(d["albedo"])))
+		var dd: float = (lab - want).length_squared()
+		if dd < best:
+			best = dd
+			chosen = String(name)
+	_nearest_cache[c] = chosen
+	return chosen
+
+func apply_to(node: Node, hint_from_name := true) -> Dictionary:
+	## Give every mesh under `node` its materials, per SURFACE.
+	##
+	## Per surface rather than per object is what lets one mesh carry several
+	## colours. material_override is cleared first because it wins over the
+	## surface overrides and would silently paint the whole thing one colour.
+	var stats := {"surfaces": 0, "by_name": 0, "by_hint": 0, "by_colour": 0, "unknown": {}}
+	_apply_to(node, hint_from_name, stats)
+	return stats
+
+func _apply_to(node: Node, hint_from_name: bool, stats: Dictionary) -> void:
+	if node is PixelMesh:
+		# It names its own material. Nothing to resolve, and resolving anyway
+		# would set surface overrides that fight the one it asked for.
+		(node as PixelMesh).apply(self)
+	elif node is MeshInstance3D and node.mesh:
+		var mi: MeshInstance3D = node
+		var hint := ""
+		if hint_from_name:
+			var parts := String(mi.name).split("__")
+			if parts.size() >= 2:
+				hint = parts[1].get_slice(".", 0)
+		mi.material_override = null
+		for i in mi.mesh.get_surface_count():
+			var surface := mi.mesh.surface_get_material(i)
+			var want := library_name_for(surface, hint)
+			if want == "":
+				stats["unknown"][String(mi.name)] = true
+				continue
+			mi.set_surface_override_material(i, get_material(want))
+			stats["surfaces"] += 1
+			if surface and _defs.has(surface.resource_name):
+				stats["by_name"] += 1
+			elif hint != "" and want == hint:
+				stats["by_hint"] += 1
+			else:
+				stats["by_colour"] += 1
+	for child in node.get_children():
+		_apply_to(child, hint_from_name, stats)
 
 func textures_enabled(on: bool) -> void:
 	## Switch the image path off, leaving every material's flat albedo. Used by

@@ -115,6 +115,18 @@
         0.95
       ],
       "_posterize_note": "Its own band range. The scene's is spent across L 0.10..0.60, where its geometry lives, and this sign's gold arrow sits at 0.76 -- under the scene's range it was clamped into the top band and snapped back onto the board behind it, so the sign rendered blank. An authored motif has no rendered gradients for a narrow range to tame; it wants the range its own art occupies."
+    },
+    "cloth": {
+      "shader": "surface",
+      "albedo": "#84263b",
+      "tint": "#bf6243",
+      "tint_mix": 0.25,
+      "pattern": 5,
+      "feature": 2.0,
+      "contrast": 0.08,
+      "ramp": "clay",
+      "_note": "Woven fabric -- a seat, an awning, a banner. Pattern 5 is the weave, which at two texels gives cloth something happening at the pixel level without reading as noise.",
+      "_ramp_note": "On clay, not sky. It was put on the sky ramp first and a chair's seat came out the colour of the background it was standing against -- invisible, and passing every check while being so. That is the third time this exact mistake has been made here: a character on the ground's ramp, water on the sky's, and now a seat on the sky's. A material wants a ramp nothing BEHIND it is using, and it is worth checking against the backdrop rather than against the palette strip."
     }
   },
   "_water_note": "foam_depth and depth_fade are measured ALONG THE VIEW RAY, not vertically. A shelf 0.18 units under the surface is 0.36 of water away at a 30 degree camera and 0.18 at a side-on one, so the same pond foams differently per rig. Tune foam_depth against the rig the game actually ships in.",

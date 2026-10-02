@@ -164,9 +164,23 @@ def clear():
 
 
 def export(path):
+    """Write the scene out.
+
+    export_materials is EXPORT rather than NONE, which it used to be. The
+    pipeline still uses none of a Blender material's VALUES -- the look decides
+    colour, pattern, ramp and bands -- but it now reads the material's NAME off
+    each surface, which is what lets one object carry several colours. Model a
+    chair with slots called `wood` and `cloth` instead of splitting it into two
+    objects.
+
+    The `thing__material` object-name convention still works and is what the
+    scenes in this repo use. The two coexist: a surface name wins, an object
+    name is the fallback, and the nearest library material by colour is the
+    last resort for art that arrives with names no library has.
+    """
     bpy.ops.export_scene.gltf(
         filepath=path, export_format="GLB",
-        export_apply=True, export_materials="NONE",
+        export_apply=True, export_materials="EXPORT",
         export_cameras=False, export_lights=False,
         export_yup=True)
     print("[pixel_forge] exported %s (%d objects)" % (path, len(bpy.data.objects)))

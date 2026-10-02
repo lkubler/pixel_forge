@@ -169,7 +169,7 @@ def main():
     # character arrives in Godot as a statue.
     bpy.ops.export_scene.gltf(
         filepath=path, export_format="GLB",
-        export_apply=False, export_materials="NONE",
+        export_apply=False, export_materials="EXPORT",
         export_cameras=False, export_lights=False,
         export_animations=True, export_skins=True,
         export_yup=True)

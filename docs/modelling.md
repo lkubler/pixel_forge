@@ -303,6 +303,56 @@ one that does not.
 
 ---
 
+## Using a downloaded asset pack
+
+Most art you did not make keeps all of its colour in a TEXTURE ATLAS, and this
+pipeline ignores textures by design. So the first render of a pack asset is
+usually a shock, and the fix is one line.
+
+Measured on KayKit Adventurers (`Knight.glb`, 9 meshes, 23 joints, one material
+named `knight`):
+
+- **Straight in, it is a two-colour blob.** All 9 surfaces resolve by
+  nearest-colour, and nearest-colour has almost nothing to go on because the
+  pack's `albedo_color` is a flat base under a texture. Helmet and tunic both
+  land on the same library entry. It is on-palette and it is unusable.
+- **Add ONE material to the library named after the pack's material, pointing
+  at the pack's own atlas, and it comes back entirely.** Helmet, visor, face,
+  armour, belt, gauntlets and sword grip all read, inside the 32-colour
+  palette, at 90 pixels tall. All 9 surfaces then resolve BY NAME.
+
+```json
+"knight": {
+  "albedo": "#8a8a8a",
+  "pattern": 0,
+  "contrast": 0.05,
+  "texture": "look/textures/knight_texture.png"
+}
+```
+
+Three things about that entry, each of which costs a render to discover:
+
+- **The key is the NAME.** It has to match the material name inside the glTF —
+  `tools/gltf.py <file>` prints them. Match it and the fallback never runs.
+- **The path is REPO-RELATIVE, not `res://`.** `sync_look.py` copies the file
+  into the Godot project and rewrites the path; a path that already starts with
+  `res://` is taken to mean "already in the project" and is skipped, and the
+  material then silently falls back to its flat albedo.
+- **No `ramp`.** An atlas spans the whole palette on purpose, and a ramp
+  confines a surface to one run — which would undo exactly the per-face colour
+  the texture was brought in for. This is the one case where a material should
+  name no ramp at all.
+
+`contrast` near zero is usually right too: the procedural pattern still
+modulates lightness, and on a figure that reads as dirt.
+
+What you do NOT get from a pack this way is a ramp per part, so a character is
+as coherent as its atlas already was. Splitting it — a `knight_armour` material
+on some surfaces and `knight_cloth` on others — is a modelling job, and only
+worth it when a part has to be re-art-directed independently.
+
+---
+
 ## The order to actually work in
 
 1. **Block it out** with primitives at the right *size*. Check the size with

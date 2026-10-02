@@ -210,6 +210,33 @@ geometry: the normal buffer reads zero there, which decodes to a normal pointing
 (-1,-1,-1), and every neighbour in the ring looks like an occluder against it.
 Contact shading is skipped at the far plane now.
 
+## A real asset pack, which is the test the handover had been asking for
+
+The handover listed this as the second character test and predicted its
+outcome: "a real character pack -- and the thing to watch there is that such a
+pack arrives with UVs and textures this pipeline ignores by design". It does,
+and the gap between ignoring them and not is larger than expected.
+
+KayKit Adventurers `Knight.glb`: 33 nodes, 9 meshes, one skin of 23 joints, 0
+animations (they ship in a separate `Rig_Medium` file), one material named
+`knight`.
+
+| | |
+|---|---|
+| straight in | 9 surfaces, **0 by material name, 9 by colour**. A two-colour blob: helmet and tunic land on the same library entry, because nearest-colour is matching against a flat base albedo that sits under the texture. Palette-exact and unusable |
+| one material entry naming the pack's own atlas | 9 surfaces, **9 by material name, 0 by colour**. Helmet, visor, face, armour, belt, gauntlets and sword grip all read, inside the 32-colour palette, at 90 pixels tall |
+
+The recipe is four lines of JSON and is written up in `docs/modelling.md`. Two
+of its three rules cost a render each to find: the key must match the material
+name INSIDE the glTF (`tools/gltf.py` prints them), and the texture path must
+be repo-relative rather than `res://` — `sync_look.py` skips copying anything
+already prefixed, and the material then falls back to its flat albedo without
+saying so.
+
+Not committed. The pack lives in `~/Downloads`; vendoring a third-party pack is
+a licensing decision nobody has made, so the finding is recorded and the files
+are not.
+
 ## The sweep, and what measuring the measurer found
 
 The handover's next job was a sweep: *is this here because a game needs it, or

@@ -50,6 +50,8 @@ Everything below was executed on this machine — Godot 4.7.2, Metal, Forward+.
 | a level round trip | `./check.sh level` -- grove saved as a .tscn and read back into a fresh run: 230400/230400 pixels identical |
 | water within a ramp | grove still 1/1 on its own palette with the water constrained to the water ramp |
 | the addon defaults are current | `./check.sh newproject` refuses to run against stale ones |
+| one object with several material slots | `./check.sh slots` -- 3 surfaces, 2 by material name, 1 by colour, frame palette-exact |
+| the character after all of it | `./check.sh character` still 49 distinct frames with the clock off and 13 at 12fps |
 
 `./check.sh selftest` needs no GPU, no Godot and no network. `./check.sh
 oracle` needs Godot and is the one that matters most.
@@ -138,6 +140,38 @@ work, which is doing more here than it does anywhere in either showcase scene.
 A character wants either several materials or a ramp with more range in it.
 That is art direction and it is not a pipeline problem, but it is the thing to
 know before modelling one.
+
+## Materials come off slots now, and node names mean nothing
+
+A model used to need one object per colour, because materials were assigned per
+MeshInstance3D from a `thing__material` object name. That was never a property
+of the look -- only of how this happened to assign -- and it was the single
+most artificial thing the pipeline asked of a modeller.
+
+A surface now resolves two ways: its material's NAME, then the nearest library
+material by colour in Oklab. Model a chair as one object with slots called
+`wood` and `cloth`, which is what anybody who models reaches for anyway.
+
+| what | how it was checked |
+|---|---|
+| one object, several colours | `./check.sh slots` -- `blender/make_chair.py` builds ONE object with three slots and the check asserts the counts: 2 resolve by material name, 1 (`some_metal_thing`, a name no library has) by colour |
+| the name convention is gone everywhere | grove exports 5 named materials instead of 69 name-mangled nodes, and 0 of its 69 nodes contain `__`. All 69 surfaces resolve by name |
+| the showcase still renders identically | grove 1/1 and mare 1/1 on their own palettes after re-export |
+| Blender material names survive the round trip | probed directly: a 2-slot cube exports as 2 primitives, and Godot exposes `resource_name` as `wood`/`cloth` plus `albedo_color` for the colour fallback |
+
+**Why the object-name path was removed rather than kept as a fallback.** It
+coupled a NODE NAME to rendering -- the first thing somebody renames in an
+editor, and something Godot mangles on duplicate; the code already had a hack
+stripping `.001` suffixes and that hack was the friction showing. `PixelLevel`
+had already argued the same point in the opposite direction, classifying loaded
+objects by `scene_file_path` precisely because a renamed node is still the same
+model. And keeping it meant this repo's own assets were structurally unlike any
+asset a game would bring, so grove and mare exercised a path no downstream
+project would ever take.
+
+A surface with no material at all resolves to nothing, keeps what the importer
+gave it, renders obviously wrong and warns. Deliberate: a surface quietly
+defaulting to `stone` is a mistake nobody finds.
 
 ## Three things a thrown-away demo found
 

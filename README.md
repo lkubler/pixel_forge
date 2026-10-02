@@ -204,6 +204,9 @@ when the art direction changes.
 ./check.sh character               # the one asset with a skeleton
 ./check.sh level                   # a level survives a save and reload
 ./check.sh texture                 # the authored-image path reaches the frame
+./check.sh slots                   # one object, several material slots
+./check.sh selftest                # the reference chain alone, no GPU needed
+./check.sh defaults                # regenerate the addon's shipped look
 ./check.sh newproject              # the addon in an EMPTY project, nothing else
 ./check.sh normals                 # can normals come from depth instead
 ./check.sh compat                  # how far a web build is from the desktop one

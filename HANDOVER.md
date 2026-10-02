@@ -1,8 +1,9 @@
 # Handover — the state of pixel_forge, and what the next run of work is
 
-Written at the end of the session that packaged it, for the session that
-continues it. Read `README.md` for what the thing IS and `VERIFY.md` for what
-has actually been run; this file is only about what to do next and what not to
+Written for the session that continues this one, whose first job is a sweep —
+see "The next run of work" below. Read `README.md` for what the thing IS,
+`VERIFY.md` for what has actually been run, and `docs/modelling.md` before
+making any art for it. This file is only about what to do next and what not to
 re-decide.
 
 ---
@@ -10,14 +11,24 @@ re-decide.
 ## Where it stands
 
 A real-time render pipeline that makes a 3D Godot game look like pixel art,
-**now packaged as an addon**. The hard rendering problems were already solved;
-this session made them installable, answered the web question, and worked
-through the polish list.
+packaged as a Godot addon. The hard rendering problems are solved, it is
+installable, and it has been driven through two levels of a throwaway demo
+built on downloaded asset packs — which is where most of the recent bugs came
+from.
+
+**It is ready to start a game on.** Install the addon, enable it, drop a
+PixelStage. What it does not give you, by design: collision and physics (it is
+a renderer), UI (a per-project decision, below), and a palette — a new game
+wants its own ramps via `tools/ramp.py` rather than the showcase's.
 
 - the look — palette ramps, hue rotation, banding, dithering, atmosphere — in
   one file per game, read by the shader, the reference implementation and the
   checker
 - texel-locked triplanar surfaces, so a material is a NAME and nothing has UVs
+- materials read off glTF **slots**, so one object can carry several colours,
+  with nearest-by-colour as the fallback for art from an asset pack
+- an authored-image path for motifs that have to be drawn rather than projected
+- levels saved and loaded as ordinary `.tscn` scenes
 - shading that snaps within a material's own ramp rather than across the whole
   palette
 - outlines from depth and normals, enabled per asset through a mask viewport,
@@ -31,8 +42,8 @@ through the polish list.
 `./check.sh` fronts the whole toolbox; `./check.sh oracle` is the one that
 matters most, and `./check.sh newproject` is the one that says it is an addon.
 
-**It is roughly 80% of the way to something a game can be built on.** What is
-left is art direction and one genuine research problem (web).
+What is left is art direction, one genuine research problem (web), and the
+sweep.
 
 ---
 
@@ -137,7 +148,82 @@ drift. `pixel_water.gdshader` is referenced throughout as the worked example.
 
 ---
 
-## The next run of work, in priority order
+### 5. Everything since, in one list
+
+Recorded because several of these were found by building a demo on downloaded
+asset packs and throwing it away, and the findings are worth more than the
+demo was.
+
+- **Materials come off glTF slots.** One object can carry several colours;
+  a surface resolves by its material's NAME, then by nearest colour in Oklab.
+  The `thing__material` object-name convention is **gone** — see the decision
+  below for why. `./check.sh slots`.
+- **An authored-image path**, for motifs that must be drawn rather than
+  projected. `look/textures/sign.png`, the `sign` material, `./check.sh
+  texture` with a counter-test that fails if switching the texture off changes
+  nothing.
+- **Per-material band ranges.** `posterize_range` was global; a bright motif
+  in a scene banded for darker geometry was clamped away. The ramp lookup
+  texture is a per-material profile table now.
+- **Levels as ordinary `.tscn` scenes.** `PixelLevel` saves and loads them;
+  `./check.sh level` round-trips grove to a byte-identical frame.
+- **The sky was rendering in lake and rock colours** — the background carried
+  no ramp and fell through to a whole-palette search. Fixed, and
+  `./check.sh pairing` now verifies a look only aims at colours its palette
+  contains.
+- **The addon was shipping a stale look.** `defaults/` is generated and had not
+  been regenerated for weeks, so several features were absent from any
+  installed project. `tools/sync_defaults.py --check` now blocks it.
+- **Water snaps within a ramp**, and **the blit follows the window** so
+  fullscreen works.
+
+## The next run of work: a sweep, first
+
+The owner's instruction, and it is the right one to start from:
+
+> Keep a feature because it makes this a solid, flexible, standalone renderer
+> for future projects. Do not keep one because some demo scene was built on it.
+
+That lens was applied once, to the `thing__material` object-name convention,
+and it removed it — the convention existed only because this repo's own scenes
+used it, and keeping it meant those scenes exercised a path no installed
+project would ever take. **The same question has not been asked of the rest of
+the repo, and asking it is the next job.**
+
+### 0. The sweep
+
+Go through the repo asking of each piece: *is this here because a game needs
+it, or because a demo was built on it?* Things already known to be worth
+pointing it at, none of them decided:
+
+- **`blender/` and the showcase scenes.** `scenes.py` generates grove and mare
+  and is pure demo scaffolding — no installed project will ever call it. It
+  earns its keep as a deterministic test fixture (several checks need assets
+  that do not change), and that is a different justification from being part
+  of the pipeline. Worth being explicit about which it is, and making sure no
+  design decision is shaped by it.
+- **`look/palettes/greenhouse_32`.** A median-cut seed from the previous game.
+  It has no ramps, which is why `outline.darken_L` ever needed raising. If the
+  next game gets its own ramps this is dead weight.
+- **`godot/src/demo.gd`.** 600 lines of measurement harness that is not part of
+  the addon. Much of it is load-bearing (bench, anim, motion, oracle all live
+  there); some of it may only exist to drive scenes nobody will keep.
+- **The rigs.** `side_on`, `three_quarter`, `isometric` are generic and belong
+  in the addon's defaults. `grove`, `mare`, `walker`, `kitchen` are scene
+  framings. The split is already made in `tools/sync_defaults.py` via
+  `SCENE_RIGS`; check it is still the right split.
+- **`tools/`.** `quantize.py` is load-bearing — it is the reference half of the
+  oracle. `palette.py`, `ramp.py`, `levels.py`, `sheet.py`, `crop.py` are
+  authoring aids a project would genuinely want. `make_atlas.py` and
+  `make_chair.py` exist to feed checks. Worth confirming each is one of those
+  three and not something else.
+- **What the addon ships.** `defaults/` carries a look, a palette, materials
+  and three rigs so an empty project renders. Is that the right default — or
+  is a project better served by being made to supply its own, loudly, on the
+  first run?
+
+The output of the sweep should be a decision per item, written into the
+Decisions section below with its reason, so it does not get re-litigated.
 
 ### 1. Finish the sky, which is an art decision and not a code one
 
@@ -259,10 +345,15 @@ build rather than a degradation to apologise for.
   somebody renames in an editor and Godot mangles it on duplicate -- and
   keeping it meant this repo's own assets took a path no imported asset would,
   so the showcase scenes stopped being a test of anything a game does.
-- **Procedural patterns, not texture files.** They are pixel-locked by
-  construction and have no import settings to get wrong. An image-based path
-  will be needed eventually for specific motifs — a sign, a face — sampled at
-  the same locked density.
+- **Procedural patterns for surface, authored images only for motifs.**
+  Patterns are pixel-locked by construction and have no import settings to get
+  wrong, so brick courses, plank seams and gravel are a `pattern` in the
+  material library and are never modelled or painted. The image path the old
+  version of this decision predicted is now built, and it is for exactly what
+  it predicted: a thing with MEANING rather than surface — a sign, a face, a
+  decal. A textured material must not name a ramp unless it maps to a single
+  flat region, because a ramp constrains it to one run and a motif's job is to
+  carry several.
 - **The camera does not use the stepped clock.** Scrolling wants to be smooth
   and the sub-pixel blit keeps it so; stepped characters against a smoothly
   scrolling background is what hand-drawn games have always done.
@@ -295,6 +386,7 @@ build rather than a degradation to apologise for.
 ./check.sh debug ramps       # which ramp each pixel snapped within
 ./check.sh debug edges       # outlines drawn (white) vs skipped (grey)
 ./check.sh character         # the rigged walker, stepped and measured
+./check.sh slots             # one object, several material slots
 ./check.sh pairing           # does each look aim at colours it HAS
 ./check.sh level            # a level survives being saved and reloaded
 ./check.sh texture          # the authored-image path still reaches the frame

@@ -128,8 +128,8 @@ func _build(rig_name: String) -> void:
 		var inst := packed.instantiate()
 		stage.level.add_child(inst)
 		var stats: Dictionary = mats.apply_to(inst)
-		print("[asset] %s: %d surfaces -- %d by material name, %d by object name, %d by colour%s"
-			% [args["asset"], stats["surfaces"], stats["by_name"], stats["by_hint"],
+		print("[asset] %s: %d surfaces -- %d by material name, %d by colour%s"
+			% [args["asset"], stats["surfaces"], stats["by_name"],
 			   stats["by_colour"],
 			   "" if stats["unknown"].is_empty() else "  UNRESOLVED: " + str(stats["unknown"].keys())])
 	elif args.has("load-level"):
@@ -185,11 +185,11 @@ static func _scene_def(name: String) -> Dictionary:
 func _load_showcase(name: String) -> void:
 	## Geometry from Blender, materials from the look.
 	##
-	## The glTF carries no materials at all -- only names. Every object is
-	## called `thing__material` and the part after the double underscore is
-	## looked up in the library, so one exported mesh takes whatever the
-	## current palette says it should be. That is the whole asset contract: no
-	## UVs to unwrap, no textures to import, nothing to re-export when the art
+	## The glTF carries materials for their NAMES and nothing else -- no
+	## colour, no roughness, no texture is read from them. Each name is looked
+	## up in the library, so one exported mesh takes whatever the current
+	## palette says it should be. That is the whole asset contract: no UVs to
+	## unwrap, no textures to import, nothing to re-export when the art
 	## direction changes.
 	var packed: PackedScene = load(String(_scene_def(name)["asset"]))
 	assert(packed != null, "could not load the asset for '%s'" % name)
@@ -199,46 +199,27 @@ func _load_showcase(name: String) -> void:
 	stage.level.add_child(root)
 	_materialise_by_name(root, name)
 
-func _materialise_by_name(root: Node, label: String) -> void:
-	## Assign materials from the NAMES the geometry carries.
-	##
-	## Called on load as well as on build, because a level file does not store
-	## materials and should not: the glTF carries `thing__material` and the
-	## look decides what that means, so the same level under a different
-	## palette is a different-looking level with no re-export. Baking the
-	## materials into the .tscn would freeze that, and it does not even work --
-	## a material_override set on a node INSIDE an instanced sub-scene is not
-	## serialised unless that node has an owner, and giving it one would stop
-	## the sub-scene being an instance.
-	var assigned := 0
-	var unknown := {}
-	for node in _all_meshes(root):
-		# Godot appends .001 and friends when names collide on import, and
-		# Blender appends .001 of its own, so strip anything after a dot before
-		# looking the material up.
-		var parts := String(node.name).split("__")
-		if parts.size() < 2:
-			continue
-		var mat_name := parts[1].get_slice(".", 0)
-		if not mats.names().has(mat_name):
-			unknown[mat_name] = true
-			continue
-		node.material_override = mats.get_material(mat_name)
-		PixelPost.set_outlined(node, true)
-		assigned += 1
 	# A glTF with a skeleton brings its own AnimationPlayer. Left alone it
 	# advances on delta and the character walks smoothly through a world that
-	# is stepping at 12fps -- so it gets driven by the clock instead.
-	var animator := PixelAnimator._find_player(root)
-	if animator:
-		# Parented under the glTF root, which is where PixelAnimator looks when
-		# it is given no path -- so it finds this player itself on _ready and
-		# there is nothing to wire up by hand.
+	# is stepping at 12fps, so it gets driven by the clock instead.
+	if PixelAnimator._find_player(root):
 		root.add_child(PixelAnimator.new())
-		print("[scene] %s: animated, %d animation(s)"
-			% [name, animator.get_animation_list().size()])
-	print("[scene] %s: %d meshes materialised%s" % [label, assigned,
-		"" if unknown.is_empty() else "  UNKNOWN MATERIALS: " + str(unknown.keys())])
+
+func _materialise_by_name(root: Node, label: String) -> void:
+	## Give the loaded geometry its materials.
+	##
+	## Called on load as well as on build, because a level file does not store
+	## materials and should not: the look decides what a material name means,
+	## so the same level under a different palette is a different-looking level
+	## with no re-export. Baking the materials into the .tscn would freeze
+	## that, and it does not even work -- a material_override set on a node
+	## INSIDE an instanced sub-scene is not serialised unless that node has an
+	## owner, and giving it one would stop the sub-scene being an instance.
+	var stats: Dictionary = mats.apply_to(root)
+	print("[scene] %s: %d surfaces -- %d by material name, %d by colour%s"
+		% [label, stats["surfaces"], stats["by_name"], stats["by_colour"],
+		   "" if stats["unknown"].is_empty()
+		   else "  UNRESOLVED: " + str(stats["unknown"].keys())])
 
 func _all_meshes(node: Node, out: Array = []) -> Array:
 	if node is MeshInstance3D:

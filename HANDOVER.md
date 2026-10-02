@@ -249,9 +249,16 @@ build rather than a degradation to apologise for.
 - **JSON, not Godot resources.** It has worked well, the sync step is honest,
   and the same files are read by Blender, by the python reference and by the
   checker. Changing it needs a reason.
-- **Blender is a modelling tool, not a renderer.** The glTF carries no
-  materials, only names: `thing__material`, split on the double underscore and
-  looked up in the library. No UVs anywhere.
+- **Blender is a modelling tool, not a renderer.** The glTF carries materials
+  for their NAMES and nothing else -- no colour, roughness or texture is read.
+  One object can have a slot per colour, which is how modelling actually
+  works; a name the library lacks falls back to the nearest library material
+  by colour. No UVs anywhere.
+- **Nothing reads a node's NAME to decide how it renders.** The
+  `thing__material` convention is gone. A node name is the first thing
+  somebody renames in an editor and Godot mangles it on duplicate -- and
+  keeping it meant this repo's own assets took a path no imported asset would,
+  so the showcase scenes stopped being a test of anything a game does.
 - **Procedural patterns, not texture files.** They are pixel-locked by
   construction and have no import settings to get wrong. An image-based path
   will be needed eventually for specific motifs — a sign, a face — sampled at

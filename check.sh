@@ -365,6 +365,11 @@ slots)
 	# `some_metal_thing`, which no library has, and must resolve to the nearest
 	# library material BY COLOUR -- the fallback that makes art from an asset
 	# pack usable without a mapping table written by hand.
+	#
+	# There is no third path. Materials used to be read off the object's NAME
+	# as `thing__material`, which is gone: a node name is the first thing
+	# somebody renames, Godot mangles it on duplicate, and it meant this
+	# repo's own assets took a route no imported asset ever would.
 	need_godot
 	[ -x "$BLENDER" ] || { echo "Blender not found at $BLENDER -- set BLENDER=/path/to/blender" >&2; exit 1; }
 	"$BLENDER" --background --python blender/make_chair.py -- \
@@ -380,10 +385,10 @@ slots)
 	python3 - <<-'EOF'
 	import re, sys
 	line = open("/tmp/pf_slots.txt").read()
-	m = re.search(r"(\d+) surfaces -- (\d+) by material name, (\d+) by object name, (\d+) by colour", line)
+	m = re.search(r"(\d+) surfaces -- (\d+) by material name, (\d+) by colour", line)
 	if not m:
 	    sys.exit("could not read the resolution counts")
-	total, by_name, by_hint, by_colour = (int(x) for x in m.groups())
+	total, by_name, by_colour = (int(x) for x in m.groups())
 	ok = True
 	if total != 3:
 	    print("FAIL: %d surfaces resolved, wanted 3 -- a slot got no material" % total); ok = False

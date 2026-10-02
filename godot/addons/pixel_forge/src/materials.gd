@@ -225,20 +225,14 @@ func profiles() -> Texture2D:
 func profile_count() -> int:
 	return _profiles.size()
 
-func library_name_for(surface: Material, hint := "") -> String:
+func library_name_for(surface: Material) -> String:
 	## Which library material a glTF surface should take.
 	##
 	## Three answers, tried in order, and the order is the whole design:
 	##
 	##   1. the surface material's NAME. Model a chair as one object with slots
-	##      called `wood` and `cloth` and it just works -- which is how anybody
-	##      who models actually works, and the convention of splitting a model
-	##      into one object per colour was never anything but an artefact of
-	##      how this used to assign materials.
-	##   2. the name passed in, from the `thing__material` object-name
-	##      convention. Still supported; it is how this repo's own assets are
-	##      built and it costs nothing to keep.
-	##   3. the nearest library material by COLOUR. For art that arrives with
+	##      called `wood` and `cloth` and it just works.
+	##   2. the nearest library material by COLOUR. For art that arrives with
 	##      names no library has -- every asset pack ever -- "some kind of
 	##      brown" is enough to land on the project's brown.
 	##
@@ -248,10 +242,14 @@ func library_name_for(surface: Material, hint := "") -> String:
 	## whatever happens to be least unlike it. A name also carries what a
 	## colour cannot: a material here is a colour AND a pattern AND a ramp, and
 	## no shade of brown says whether you meant planks or earth.
+	##
+	## There used to be a third answer between them -- the object's own name,
+	## as `thing__material`. It is gone. A node name is the first thing
+	## somebody renames in an editor and Godot mangles it on duplicate, and
+	## reading it here meant this repo's own assets took a path no imported
+	## asset ever would.
 	if surface and _defs.has(surface.resource_name):
 		return String(surface.resource_name)
-	if hint != "" and _defs.has(hint):
-		return hint
 	if surface is StandardMaterial3D:
 		return nearest_by_colour((surface as StandardMaterial3D).albedo_color)
 	return ""
@@ -283,45 +281,42 @@ func nearest_by_colour(c: Color) -> String:
 	_nearest_cache[c] = chosen
 	return chosen
 
-func apply_to(node: Node, hint_from_name := true) -> Dictionary:
+func apply_to(node: Node) -> Dictionary:
 	## Give every mesh under `node` its materials, per SURFACE.
 	##
 	## Per surface rather than per object is what lets one mesh carry several
 	## colours. material_override is cleared first because it wins over the
 	## surface overrides and would silently paint the whole thing one colour.
-	var stats := {"surfaces": 0, "by_name": 0, "by_hint": 0, "by_colour": 0, "unknown": {}}
-	_apply_to(node, hint_from_name, stats)
+	var stats := {"surfaces": 0, "by_name": 0, "by_colour": 0, "unknown": {}}
+	_apply_to(node, stats)
 	return stats
 
-func _apply_to(node: Node, hint_from_name: bool, stats: Dictionary) -> void:
+func _apply_to(node: Node, stats: Dictionary) -> void:
 	if node is PixelMesh:
 		# It names its own material. Nothing to resolve, and resolving anyway
 		# would set surface overrides that fight the one it asked for.
 		(node as PixelMesh).apply(self)
 	elif node is MeshInstance3D and node.mesh:
 		var mi: MeshInstance3D = node
-		var hint := ""
-		if hint_from_name:
-			var parts := String(mi.name).split("__")
-			if parts.size() >= 2:
-				hint = parts[1].get_slice(".", 0)
 		mi.material_override = null
 		for i in mi.mesh.get_surface_count():
 			var surface := mi.mesh.surface_get_material(i)
-			var want := library_name_for(surface, hint)
+			var want := library_name_for(surface)
 			if want == "":
+				# Nothing to go on: the surface has no material at all, so it
+				# keeps whatever the importer gave it and renders obviously
+				# wrong. Loudly wrong beats a silent default -- a surface that
+				# quietly takes "stone" is a mistake nobody finds.
 				stats["unknown"][String(mi.name)] = true
 				continue
 			mi.set_surface_override_material(i, get_material(want))
 			stats["surfaces"] += 1
 			if surface and _defs.has(surface.resource_name):
 				stats["by_name"] += 1
-			elif hint != "" and want == hint:
-				stats["by_hint"] += 1
 			else:
 				stats["by_colour"] += 1
 	for child in node.get_children():
-		_apply_to(child, hint_from_name, stats)
+		_apply_to(child, stats)
 
 func textures_enabled(on: bool) -> void:
 	## Switch the image path off, leaving every material's flat albedo. Used by

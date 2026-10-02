@@ -107,18 +107,19 @@ the look decides what it means.
 
 #### How a surface finds its material
 
-Three answers, tried in order:
+Two answers, tried in order:
 
 1. **The surface material's name.** Name a slot `wood` and it takes the
    library's `wood`. This is the path to use.
-2. **The object name**, `thing__material`, split on the double underscore.
-   Still supported — it is how this repo's own generated scenes are built —
-   and it applies to the whole object.
-3. **The nearest library material by colour**, in Oklab. A slot called
+2. **The nearest library material by colour**, in Oklab. A slot called
    `some_metal_thing` coloured grey lands on the library's grey. This is what
    makes art from an asset pack usable without a mapping table written by
    hand: make it roughly the right colour and the project's palette supplies
    the exact one.
+
+A surface with no material at all resolves to nothing, keeps whatever the
+importer gave it, renders obviously wrong and warns. That is deliberate — a
+surface quietly defaulting to `stone` is a mistake nobody ever finds.
 
 Name before colour, and that order matters. A name survives a change of
 palette and a colour does not — `bark` still means bark when the forest becomes
@@ -128,6 +129,12 @@ ramp, and no shade of brown says whether you meant planks or earth.
 
 So use colour matching as what it is — a fallback that gets borrowed art
 working in one step — and name your own slots.
+
+There used to be a third route: the object's own name, as `thing__material`.
+It is gone. A node name is the first thing somebody renames in an editor and
+Godot mangles it on duplicate, and keeping it meant this repo's own assets
+took a path no imported asset ever would — so the showcase scenes were
+exercising something no project would use.
 
 `./check.sh slots` builds `blender/make_chair.py`, one object with three slots,
 and asserts that two resolve by name and one by colour.
@@ -239,6 +246,7 @@ costs and none of them apply here:
 - model surface detail
 - re-export when the art direction changes
 
-The glTF carries **no materials at all, only names**: an object called
-`thing__material` is split on the double underscore and looked up in the
-library. That is the whole asset contract.
+The glTF carries materials for **nothing but their names**: no colour, no
+roughness, no texture of theirs is ever read. Each surface's material name is
+looked up in the library, and the look decides what it means. That is the
+whole asset contract.

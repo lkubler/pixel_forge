@@ -61,10 +61,7 @@ def main():
     box(0.0, 0.0, 0.30, 0.30, 0.03, 0.02, verts, faces)
     rail = list(range(rail_start, len(faces)))
 
-    # NOT `name__material`: this object deliberately carries no material in its
-    # name, so the only thing the runtime can read is the slots.
     obj = common.add("chair", "", verts, faces)
-    obj.name = "chair"
 
     for name, rgba in SLOTS:
         m = bpy.data.materials.new(name)

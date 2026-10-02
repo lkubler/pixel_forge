@@ -36,7 +36,10 @@ render world, and blits the result to the window at a whole-number zoom.
 name — a dropdown of what is actually in the library — and carries an
 `outlined` checkbox. There are no UVs anywhere and no textures to import: the
 surface shader projects from world space, so a material is a NAME and a
-transform. The same name means a different colour under a different palette,
+transform. Model an object with a **material slot per colour**, named after a
+library material; a slot whose name the library does not have falls back to
+the nearest library material by colour, which is what makes an asset pack work
+without a mapping table. The same name means a different colour under a different palette,
 which is how a scene gets re-art-directed without being re-exported.
 
 A material may also name a **ramp**: the run of palette entries it shades

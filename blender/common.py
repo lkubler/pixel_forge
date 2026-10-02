@@ -6,12 +6,20 @@ headless Blender has none of those, so a script built on them works when run
 from the UI and fails in the dark when run from a shell. from_pydata needs no
 context at all.
 
-NAMING IS THE INTERFACE. Every object is called `thing__material`, and the
-Godot side splits on the double underscore and looks the rest up in the
-material library. That is the whole asset contract: no UVs, no textures, no
-exported materials -- the geometry says what it IS and the look file decides
-what that means. A tree exported for the lake scene is the same file the moon
-scene would use; only the palette and the library differ.
+MATERIAL NAMES ARE THE INTERFACE. Every surface carries a material whose NAME
+is a key into the look's material library, and nothing else about that material
+is used -- no colour, no roughness, no texture. That is the whole asset
+contract: no UVs, no textures, no authored shading. The geometry says what it
+IS and the look file decides what that means, so a tree exported for the lake
+scene is the same file the moon scene would use; only the palette and the
+library differ.
+
+Objects used to encode the material in their NAME, as `thing__material`. That
+is gone. A node name is the first thing somebody renames in an editor, Godot
+mangles it on duplicate, and it made the assets in this repo structurally
+different from any asset a game would actually bring -- so the showcase scenes
+exercised a path no downstream project uses. Slots are what a modeller reaches
+for anyway, and now they are the only mechanism.
 
 Blender is Z-up and Godot is Y-up. The glTF exporter converts, so everything
 in here is written in Blender's convention and nothing downstream has to know.
@@ -65,9 +73,24 @@ def add(name, material, verts, faces, flat=True):
     if flat:
         for poly in mesh.polygons:
             poly.use_smooth = False
-    obj = bpy.data.objects.new("%s__%s" % (name, material), mesh)
+    obj = bpy.data.objects.new(name, mesh)
     bpy.context.scene.collection.objects.link(obj)
+    if material:
+        obj.data.materials.append(_material(material))
     return obj
+
+
+def _material(name):
+    """A Blender material that exists only to carry its own name.
+
+    None of its values are read downstream -- the look decides colour, pattern,
+    ramp and bands. Reused rather than recreated so an exported scene carries
+    one material per NAME rather than one per object.
+    """
+    m = bpy.data.materials.get(name)
+    if m is None:
+        m = bpy.data.materials.new(name)
+    return m
 
 
 def box(name, material, size, loc=(0, 0, 0)):

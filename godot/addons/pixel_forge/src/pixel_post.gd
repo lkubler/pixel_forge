@@ -47,7 +47,6 @@ var _camera: Camera3D
 var key_light: DirectionalLight3D
 ## The material library, for the per-material profile table. Set by PixelStage.
 var mats: Materials
-var _pushed_profiles := -1
 
 var _frame: Vector2i
 
@@ -56,7 +55,7 @@ func setup(look: Look, camera: Camera3D, frame: Vector2i) -> void:
 	_camera = camera
 	_frame = frame
 	screen_linear = screen_is_linear()
-	albedo_linear = screen_is_linear()
+	albedo_linear = albedo_is_linear()
 	_build_mask_pass()
 	_build_quad()
 	push_uniforms()
@@ -135,13 +134,37 @@ static func has_normal_buffer() -> bool:
 	return RenderingServer.get_current_rendering_method() == "forward_plus"
 
 static func screen_is_linear() -> bool:
-	## Whether the screen texture arrives linear and ALBEDO is expected linear.
+	## Whether the SCREEN TEXTURE arrives linear.
 	##
-	## A SEPARATE question from has_normal_buffer, and conflating the two costs
-	## a whole afternoon: Mobile has no normal buffer but is still linear.
-	## Compatibility is the only one of the three that hands over sRGB, and
-	## getting it wrong does not error -- it shifts every colour in the frame
-	## and leaves the palette check failing by a hair on every pixel.
+	## Yes under every renderer, which is not the obvious answer and is why
+	## this is a function with a comment rather than a constant. The reasoning
+	## is in docs/web-export.md: all four combinations of these two flags were
+	## swept under Compatibility against the palette, and the two with
+	## `screen_is_linear` false came back at 61,458 and 228,795 off-palette
+	## pixels against 8,114 for this one. The screen copy is linear; it is the
+	## WRITE that differs.
+	##
+	## A SEPARATE question from has_normal_buffer, and conflating those two
+	## costs a whole afternoon: Mobile has no normal buffer but is still
+	## linear.
+	return true
+
+static func albedo_is_linear() -> bool:
+	## Whether ALBEDO is expected linear on the way OUT -- a different question
+	## from how the screen texture arrives, and the one that actually varies.
+	##
+	## This is the half that was wrong. Both flags were being set from
+	## `screen_is_linear()`, so under Compatibility both came out false -- the
+	## (no, no) row of the sweep in docs/web-export.md, 61,458 off-palette
+	## pixels, against 8,114 for the (yes, no) row the sweep identified as
+	## best. The repo measured the right answer, wrote it down in three places,
+	## and then wired both uniforms to one function. Nothing failed loudly:
+	## every colour in the frame simply sat a hair off its palette entry, which
+	## is exactly the failure the palette check exists to catch and exactly the
+	## one that looks like nothing in a picture.
+	##
+	## Under Forward+ both are true and this is indistinguishable from the old
+	## behaviour, which is why no desktop frame moves.
 	return RenderingServer.get_current_rendering_method() != "gl_compatibility"
 
 func push_uniforms() -> void:
@@ -205,46 +228,57 @@ func _push_profiles() -> void:
 	## The per-material table: which ramp each material snaps within and the
 	## band range it spends its levels across.
 	##
-	## Materials are built lazily, the first time a name is asked for, so this
-	## table grows as a scene is populated. Pushed once at setup it would
-	## describe whatever had been built by then -- which is usually nothing --
-	## and every surface would fall back to the global range without a word.
+	## Pushed once, from push_uniforms. The comment here used to say the table
+	## grows as a scene is populated and _process polled profile_count() every
+	## frame to catch it -- both left over from when profiles were allocated
+	## lazily on first use. They are allocated up front in sorted name order
+	## now, and have to be: the id is written into the roughness channel and so
+	## into anything serialised, and allocating on demand made it depend on the
+	## order a scene happened to ask for its materials. So the count cannot
+	## change after Materials._init, and the poll was a per-frame branch that
+	## could never fire.
 	if mats == null or not ramps_enabled:
 		_mat.set_shader_parameter("profile_count", 0)
-		_pushed_profiles = 0
 		return
 	var tex := mats.profiles()
 	if tex:
 		_mat.set_shader_parameter("profile_tex", tex)
 	_mat.set_shader_parameter("profile_count", mats.profile_count())
-	_pushed_profiles = mats.profile_count()
 
 func _process(_delta: float) -> void:
-	if mats and _mat and mats.profile_count() != _pushed_profiles:
-		_push_profiles()
 	if _mask_viewport:
 		# A viewport set to UPDATE_ALWAYS re-renders the whole scene every
 		# frame whether or not anything reads it. Switching it off when the
 		# mask is unused is the difference between a feature that costs
 		# nothing when disabled and one that costs a full scene pass forever.
-		var want := mask_enabled and outlines_enabled
-		_mask_viewport.render_target_update_mode = (
-			SubViewport.UPDATE_ALWAYS if want else SubViewport.UPDATE_DISABLED)
+		#
+		# Assigned only on a CHANGE. This was written unconditionally every
+		# frame, and a Viewport setter is not a field store -- it reaches
+		# through to the RenderingServer each time, to tell it the thing it
+		# already knew.
+		var want := (SubViewport.UPDATE_ALWAYS
+			if mask_enabled and outlines_enabled else SubViewport.UPDATE_DISABLED)
+		if _mask_viewport.render_target_update_mode != want:
+			_mask_viewport.render_target_update_mode = want
 	if _mat and _camera and key_light:
 		# World to view. The normal buffer is in view space, so the light has
 		# to be too, and the camera moves every frame.
+		#
+		# transposed(), not inverse(). For an orthonormal basis they are the
+		# same matrix, and PixelCamera never scales -- but inverse() computes a
+		# determinant and three cross products to find that out, every frame.
 		var to_light: Vector3 = key_light.global_transform.basis.z.normalized()
 		_mat.set_shader_parameter("key_dir_view",
-			_camera.global_transform.basis.inverse() * to_light)
+			_camera.global_transform.basis.transposed() * to_light)
 	if _mask_camera and _camera:
-		_mask_camera.global_transform = _camera.global_transform
-		_mask_camera.projection = _camera.projection
-		_mask_camera.size = _camera.size
-		_mask_camera.near = _camera.near
-		_mask_camera.far = _camera.far
-
-func mask_viewport_rid() -> RID:
-	return _mask_viewport.get_viewport_rid() if _mask_viewport else RID()
+		# Only while the mask is actually being rendered. Keeping a disabled
+		# viewport's camera in step is work nothing reads.
+		if _mask_viewport == null or _mask_viewport.render_target_update_mode != SubViewport.UPDATE_DISABLED:
+			_mask_camera.global_transform = _camera.global_transform
+			_mask_camera.projection = _camera.projection
+			_mask_camera.size = _camera.size
+			_mask_camera.near = _camera.near
+			_mask_camera.far = _camera.far
 
 func set_palette_size(n: int) -> void:
 	## For the bench only: shrink the search without changing the palette, to

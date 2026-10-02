@@ -15,7 +15,6 @@ const SHADERS := {
 	"water": "res://addons/pixel_forge/shaders/pixel_water.gdshader",
 }
 
-var _shader: Shader
 var _defs: Dictionary
 var _cache: Dictionary = {}
 var _animated: Array = []
@@ -40,18 +39,22 @@ var _profile_tex: ImageTexture
 var _profile_dirty := true
 var _profile_index: Dictionary = {}
 var _nearest_cache: Dictionary = {}
+var _albedo_lab: Dictionary = {}
 var _tpu: float
 
 var _look: Look
 
 func _init(look: Look) -> void:
 	_look = look
-	_shader = load("res://addons/pixel_forge/shaders/pixel_surface.gdshader")
 	_tpu = look.pixels_per_unit()
-	var path := PATH if FileAccess.file_exists(PATH) else FALLBACK
-	var text := FileAccess.get_file_as_string(path)
-	assert(text != "", "no materials at %s" % path)
-	_defs = JSON.parse_string(text)["materials"]
+	var parsed := Look.read_json(library_path(), "material library")
+	# `assert` before, which Godot strips from a release export -- see
+	# Look.read_json. A missing library then indexed null and crashed in the
+	# engine rather than naming the file.
+	_defs = parsed.get("materials", {})
+	if _defs.is_empty():
+		push_error("[pixel_forge] the material library at %s has no 'materials' block."
+			% library_path())
 	_build_profiles()
 
 static func library_path() -> String:
@@ -79,7 +82,16 @@ func names() -> Array:
 func get_material(name: String) -> ShaderMaterial:
 	if _cache.has(name):
 		return _cache[name]
-	assert(_defs.has(name), "no material '%s' in the library" % name)
+	if not _defs.has(name):
+		# A typed name that is not in the library. `assert` before, which is
+		# stripped from a release export, so a shipped game indexed a missing
+		# key and crashed instead of saying which name was wrong. Returning
+		# null leaves the surface with whatever the importer gave it, which
+		# renders obviously wrong -- the same "loudly wrong beats a silent
+		# default" rule _apply_to already follows.
+		push_error("[pixel_forge] no material '%s' in %s. Available: %s"
+			% [name, library_path(), ", ".join(names_on_disk())])
+		return null
 	var d: Dictionary = _defs[name]
 	var kind := String(d.get("shader", "surface"))
 
@@ -146,7 +158,7 @@ func _build_water(m: ShaderMaterial, d: Dictionary) -> void:
 	# The same renderer question the post pass asks. Every transparent
 	# surface has to agree about this or it snaps against a shifted frame.
 	m.set_shader_parameter("screen_is_linear", PixelPost.screen_is_linear())
-	m.set_shader_parameter("albedo_is_linear", PixelPost.screen_is_linear())
+	m.set_shader_parameter("albedo_is_linear", PixelPost.albedo_is_linear())
 	m.set_shader_parameter("palette_tex", _look.palette)
 	m.set_shader_parameter("palette_oklab_tex", _look.palette_oklab)
 	m.set_shader_parameter("palette_size", _look.palette_size)
@@ -163,6 +175,27 @@ func _build_water(m: ShaderMaterial, d: Dictionary) -> void:
 	if wramp != "" and wid < 0:
 		push_warning("water material names ramp '%s', which the palette lacks" % wramp)
 	m.set_shader_parameter("water_ramp", wspan)
+
+func _oklab_table() -> Dictionary:
+	## Every library albedo in Oklab, converted once.
+	##
+	## nearest_by_colour used to convert the whole library on every cache miss,
+	## so importing an asset pack whose surfaces are all slightly different
+	## shades -- which is every asset pack -- ran the full sRGB->Oklab chain
+	## (three pow() calls per channel) once per material per distinct colour.
+	## The table changes when the look is edited and at no other moment.
+	if not _albedo_lab.is_empty():
+		return _albedo_lab
+	for name in _defs:
+		var d: Dictionary = _defs[name]
+		# A material with no albedo of its own -- water, a textured motif --
+		# has no colour to be matched against and is left out. Matching a chair
+		# onto the water material because both are blue-ish is the kind of
+		# answer that is worse than no answer.
+		if d.has("albedo"):
+			_albedo_lab[String(name)] = Look.srgb_to_oklab(
+				Look.color_of(String(d["albedo"])))
+	return _albedo_lab
 
 func _build_profiles() -> void:
 	## One profile per material in the library, allocated up front in SORTED
@@ -265,16 +298,9 @@ func nearest_by_colour(c: Color) -> String:
 	var want := Look.srgb_to_oklab(c)
 	var best := 1e9
 	var chosen := ""
-	for name in _defs:
-		var d: Dictionary = _defs[name]
-		# A material with no albedo of its own -- water, a textured motif --
-		# has no colour to be matched against and is skipped. Matching a chair
-		# onto the water material because both are blue-ish is the kind of
-		# answer that is worse than no answer.
-		if not d.has("albedo"):
-			continue
-		var lab := Look.srgb_to_oklab(Look.color_of(String(d["albedo"])))
-		var dd: float = (lab - want).length_squared()
+	var table := _oklab_table()
+	for name in table:
+		var dd: float = (table[name] - want).length_squared()
 		if dd < best:
 			best = dd
 			chosen = String(name)
@@ -324,9 +350,6 @@ func textures_enabled(on: bool) -> void:
 	## it off, the texture was never reaching the shader.
 	for m in _textured:
 		m.set_shader_parameter("use_texture", on)
-
-func textured_count() -> int:
-	return _textured.size()
 
 func set_frame(frame: Vector2i) -> void:
 	## The water's refraction offset is in texels and has to become a UV, so

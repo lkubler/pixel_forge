@@ -1,5 +1,18 @@
 ; pixel_forge demo -- a 3D game that renders as pixel art.
 ;
+; GODOT WILL DELETE THESE COMMENTS. It rewrites this file from its own
+; in-memory settings whenever it saves them -- opening the editor is enough --
+; and it writes only values that differ from the engine default, so the comments
+; AND half the settings below go. Observed: one headless run stripped the lot
+; and dropped stretch/mode, rendering_method, msaa_3d, screen_space_aa, use_taa
+; and both scaling_3d keys, all of which happen to match the default and none of
+; which is therefore wrong afterwards. Restored from git.
+;
+; So this block is a convenience, not a record. The durable copy is REQUIRED in
+; addons/pixel_forge/plugin.gd, which carries every one of these settings with
+; the reason it matters, is checked when the addon is enabled, and is GDScript
+; that nothing rewrites. Edit that one.
+;
 ; Every setting in [rendering] below is load-bearing. The defaults are all
 ; tuned to make a 3D scene look SMOOTH, which is the exact opposite of what
 ; this needs: MSAA, screen-space AA, TAA and mipmapped linear filtering each

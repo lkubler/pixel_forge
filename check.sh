@@ -38,6 +38,8 @@
 #   ./check.sh slots                 # one object, several material slots:
 #                                    #   does a chair come out the right colours
 #   ./check.sh selftest              # the reference chain, no GPU needed
+#   ./check.sh bands                 # where the frame lives in lightness, which
+#                                    #   is how posterize_range gets chosen
 #   ./check.sh palette ../greenhouse_idle/sprites    # what colours is art made of
 #   ./check.sh reduce 32 <paths>     # ...cut them down to a palette
 #   ./check.sh zoom /tmp/a.png 160 60 100 70         # look at a detail
@@ -497,6 +499,28 @@ pairing)
 	;;
 selftest)
 	exec python3 tools/selftest.py "$@"
+	;;
+bands)
+	# Where a frame actually lives in lightness, which is how posterize_range
+	# gets chosen. Spend eight bands across 0..1 when the frame occupies
+	# 0.42..0.53 and seven of them land where there is no image, which collapses
+	# every object onto one or two colours and looks exactly like a bad palette.
+	#
+	# Wants the UNQUANTIZED frame -- the bands have not been cut yet, so asking
+	# a finished frame where to cut them answers with where they were already
+	# cut. `./check.sh debug lit` writes one.
+	#
+	# This tool existed and was reachable only by knowing it was there. The
+	# look file's own _range_note tells you to run it, which is the one place
+	# somebody would be standing when they need it, and the front door did not
+	# have it.
+	need_godot
+	src="${1:-}"
+	if [ -z "$src" ]; then
+		src=/tmp/pf_lit.png
+		"$GODOT" --path "$PROJECT" -- --shot "$src" --debug 5 >/dev/null
+	fi
+	exec python3 tools/levels.py "$src" "$@"
 	;;
 palette)
 	exec python3 tools/palette.py --report "$@"

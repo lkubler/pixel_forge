@@ -1,10 +1,13 @@
 # Handover — the state of pixel_forge, and what the next run of work is
 
-Written for the session that continues this one, whose first job is a sweep —
-see "The next run of work" below. Read `README.md` for what the thing IS,
-`VERIFY.md` for what has actually been run, and `docs/modelling.md` before
-making any art for it. This file is only about what to do next and what not to
-re-decide.
+Written for the session that continues this one. **The sweep the last handover
+asked for has been run** — see "The sweep, done" below for what it decided and
+`VERIFY.md` for what it measured. What is left is art direction and one
+research problem, both listed under "The art direction still to do".
+
+Read `README.md` for what the thing IS, `VERIFY.md` for what has actually been
+run, and `docs/modelling.md` before making any art for it. This file is only
+about what to do next and what not to re-decide.
 
 ---
 
@@ -47,7 +50,11 @@ sweep.
 
 ---
 
-## What the last session did
+## How it got here, in two passes
+
+The first list is the session that made it an addon and solved the rendering
+problems. The second is the sweep. Both are kept because the FINDINGS outlive
+the work -- several of these cost a day each and none of them is guessable.
 
 ### 1. It is an addon
 
@@ -177,7 +184,56 @@ demo was.
 - **Water snaps within a ramp**, and **the blit follows the window** so
   fullscreen works.
 
-## The next run of work: a sweep, first
+## The sweep, done. Decisions below; what is left is art direction.
+
+The sweep the last handover asked for has been run. Its findings are in
+`VERIFY.md` under "The sweep, and what measuring the measurer found" and "What
+the shader was paying for twice"; the decisions it produced are in the
+Decisions section at the bottom of this file. In short:
+
+**The four things it changed that were not features at all.** The bench was
+measuring the machine and had been all along — one contiguous block per
+configuration, mean reported, so a single transient landed on one row and
+nothing said so. It reported the outline pass at -2.93 ms and then +1.84 ms on
+two runs of one command. Rewritten to interleave and report minima, it now
+repeats to ±0.02 ms. The colour-space answer this repo measured and wrote down
+in four places was never wired up — both uniforms came off one function, which
+ran the second-worst of the four rows under Compatibility. Four `assert()`
+calls were doing data validation in an addon, and a release export deletes
+`assert()`. And `plugin.gd` had a branch that could not fire, defended by a
+comment describing engine behaviour that does not exist.
+
+**What the shader was paying for twice.** Four exact redundancies in the post
+pass, the largest being a whole-palette search that ran on every ramped pixel
+and was discarded on almost all of them — the ramp feature exists to avoid
+that search and was doing it anyway. All four removed, output byte-identical on
+three scenes, the look 27% cheaper at 1080p.
+
+**What was removed.** `look/palettes/greenhouse_32` (median-cut seed from the
+previous game, no ramps, referenced by no look). `Materials._shader`, a Shader
+loaded on every construction and never read. `PixelPost.mask_viewport_rid()`,
+built to feed `viewport_get_measured_render_time_gpu` — re-probed on 4.7.2,
+still returns a flat zero, so the function had nothing to be called by.
+`Materials.textured_count()`. `pf_oklab_to_srgb`, an unused copy of a formula
+that had to stay in step with `tools/color.py`.
+
+**What was kept, and why.** `blender/` and the showcase scenes stay, as
+deterministic test fixtures and nothing more — see the decision below.
+`godot/src/demo.gd` stays whole: `bench`, `anim`, `motion`, `horizon` and the
+oracle all live there and none of it ships. `tools/levels.py` stays and is now
+reachable as `./check.sh bands`; the look file's own `_range_note` tells you to
+run it, and the front door did not have it. `Look.ramp_names()`,
+`Look.tile_px()` and `PixelClock.step()` are uncalled but are API surface a
+game would reasonably ask for, not demo residue.
+
+**What is left is the art direction**, unchanged from the list below: the sky
+and the ridge, the two numbers judged by eye in motion, and web — which is a
+lighting-parity project, not a shader one, and is no closer. The sweep did not
+touch any of it, deliberately.
+
+---
+
+## The art direction still to do
 
 The owner's instruction, and it is the right one to start from:
 
@@ -190,11 +246,7 @@ used it, and keeping it meant those scenes exercised a path no installed
 project would ever take. **The same question has not been asked of the rest of
 the repo, and asking it is the next job.**
 
-### 0. The sweep
-
-Go through the repo asking of each piece: *is this here because a game needs
-it, or because a demo was built on it?* Things already known to be worth
-pointing it at, none of them decided:
+### 0. The sweep — DONE, see above. The items it was pointed at:
 
 - **`blender/` and the showcase scenes.** `scenes.py` generates grove and mare
   and is pure demo scaffolding — no installed project will ever call it. It
@@ -221,9 +273,6 @@ pointing it at, none of them decided:
   and three rigs so an empty project renders. Is that the right default — or
   is a project better served by being made to supply its own, loudly, on the
   first run?
-
-The output of the sweep should be a decision per item, written into the
-Decisions section below with its reason, so it does not get re-litigated.
 
 ### 1. Finish the sky, which is an art decision and not a code one
 
@@ -293,9 +342,20 @@ build rather than a degradation to apologise for.
   The second test is a real character pack -- `PixelAnimator` will drive
   anything with an AnimationPlayer -- and the thing to watch there is that such
   a pack arrives with UVs and textures this pipeline ignores by design.
-- **Performance at real scale.** Every number is from small scenes with no
-  physics, no scripts and no audio, on one M5. The mask pass renders the scene
-  a second time; that is the thing to watch first.
+- **Performance at real scale: half answered, and the half that is answered is
+  "it is free".** At 320x180 the look, the outline pass and the mask pass are
+  all within the noise floor of doing nothing -- including with 800 extra
+  objects in the scene, which was the mask-pass worry, since it renders the
+  scene a second time. Every configuration lands on the same 1.84 ms floor, and
+  that floor is CPU, not shading. The cost only becomes visible at
+  `--res 1920x1080`, where the look is 0.69 ms and the mask pass 0.41 ms.
+  What is still unanswered is the half that was always the real question:
+  every number is still from small scenes with no physics, no scripts and no
+  audio, on one M5. The floor those numbers sit on is exactly where a game's
+  own CPU work goes, so the next useful measurement is not of this renderer --
+  it is of a game with something in it. Take it with `./check.sh bench --load`,
+  which is now trustworthy, and distrust any reading whose `settled` column is
+  not small.
 - **Level authoring: answered.** A level is a Node3D of instanced sub-scenes,
   and `PixelLevel` saves and loads one as an ordinary `.tscn` that opens in the
   editor. `./check.sh level` round-trips grove and gets back a byte-identical
@@ -370,6 +430,63 @@ build rather than a degradation to apologise for.
   bundled interpreter, and a pipeline needing `pip install` before it can check
   a PNG is a pipeline nobody runs.
 
+### Decisions the sweep made
+
+- **`godot/project.godot` cannot hold documentation, and `plugin.gd` is the
+  record.** Godot rewrites that file from its own settings whenever it saves
+  them -- opening the editor does it -- and writes only values that differ from
+  the engine default. During this sweep one headless run stripped its entire
+  explanatory comment block and deleted six of the settings it was explaining,
+  every one of which happened to match a default and so changed nothing. It was
+  restored from git with a warning at the top. The copy that survives is
+  `REQUIRED` in `addons/pixel_forge/plugin.gd`: the same seven settings, each
+  with its reason, checked when the addon is enabled, in a file nothing
+  rewrites.
+
+- **`blender/` and the showcase scenes are test FIXTURES, not pipeline.** They
+  stay, and the justification is only ever that several checks need assets that
+  do not change -- `./check.sh level` round-trips grove, `oracle` and `compat`
+  both need one scene that is the same scene every run. No installed project
+  will ever call `scenes.py`. The consequence is the part worth holding onto:
+  **no design decision may be shaped by them.** That is the lens that removed
+  the `thing__material` convention, and the one to apply the next time a
+  showcase scene wants something.
+- **A benchmark reports a minimum, never a mean.** Wall clock is the only
+  instrument available -- `viewport_get_measured_render_time_gpu` returns zero
+  on this Metal backend, re-probed on 4.7.2 -- and interference on a wall clock
+  is strictly additive. So the fastest round observed is the closest estimate
+  of the real cost and the only one a bad round cannot move. A mean over one
+  contiguous block is the opposite: it absorbs every transient and reports the
+  result as a measurement. It produced a negative cost for the outline pass,
+  which is how it was found.
+- **A measurement that is not wired up is not a measurement.** The colour-space
+  sweep was run, tabulated and quoted in four files while the code ran a
+  different row of it. Anything swept from now on gets the winning value put
+  into the code in the same commit as the table, or the table says plainly that
+  it has not been.
+- **`assert()` is for invariants, never for data.** A release export deletes
+  it. Every file this addon reads can be absent in an installed project, so
+  every read goes through `Look.read_json` and reports with `push_error`, which
+  survives. `demo.gd` may keep its asserts: it is the harness, it only ever
+  runs from `check.sh`, and a debug build is the only thing it will ever be.
+- **The addon keeps shipping defaults.** Asked again in the sweep -- would a
+  project be better served by being made to supply its own, loudly, on the
+  first run? No. `./check.sh newproject` renders a palette-exact frame from
+  three files plus the addon folder, and that test is the difference between an
+  addon and a folder. What makes the defaults safe is that
+  `tools/sync_defaults.py --check` blocks a stale one, which is the failure
+  that actually happened.
+- **`greenhouse_32` is gone.** A median-cut seed from the previous game, with
+  no ramps, which is why `outline.darken_L` ever needed raising to 0.34. No
+  look referenced it. `tools/palette.py` still reduces real art to a palette
+  when a new game wants a seed of its own, which is the part worth keeping.
+- **An uncalled accessor is not automatically dead.** `Look.ramp_names()`,
+  `Look.tile_px()` and `PixelClock.step()` are called by nothing and stay: they
+  are the addon's API surface, and the sweep's question is whether a GAME would
+  want a thing, not whether this repo currently calls it. A Shader loaded and
+  never read, or a function built for an engine API that does not work, is a
+  different thing and went.
+
 ---
 
 ## How to get your bearings in ten minutes
@@ -379,7 +496,10 @@ build rather than a degradation to apologise for.
 ./check.sh view mare
 ./check.sh oracle            # the two implementations still agree
 ./check.sh newproject        # the addon works with nothing else copied in
-./check.sh bench             # what it costs
+./check.sh bench             # what it costs -- and read the `settled` column,
+                             #   not just the milliseconds
+./check.sh bench --res 1920x1080   # ...where per-pixel cost clears the floor
+./check.sh bands             # where the frame lives in lightness
 ./check.sh normals           # the web spike, re-measured
 ./check.sh compat            # ...and how far the web still is
 ./check.sh horizon grove     # the sky decision, as one picture

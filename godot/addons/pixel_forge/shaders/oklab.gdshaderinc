@@ -33,16 +33,14 @@ vec3 pf_srgb_to_oklab(vec3 c) {
 		dot(r, vec3(0.0259040371, 0.7827717662, -0.8086757660)));
 }
 
-vec3 pf_oklab_to_srgb(vec3 lab) {
-	float l_ = lab.x + 0.3963377774 * lab.y + 0.2158037573 * lab.z;
-	float m_ = lab.x - 0.1055613458 * lab.y - 0.0638541728 * lab.z;
-	float s_ = lab.x - 0.0894841775 * lab.y - 1.2914855480 * lab.z;
-	vec3 c = vec3(l_ * l_ * l_, m_ * m_ * m_, s_ * s_ * s_);
-	return clamp(pf_linear_to_srgb(vec3(
-		dot(c, vec3(4.0767416621, -3.3077115913, 0.2309699292)),
-		dot(c, vec3(-1.2684380046, 2.6097574011, -0.3413193965)),
-		dot(c, vec3(-0.0041960863, -0.7034186147, 1.7076147010)))), 0.0, 1.0);
-}
+// There is deliberately no pf_oklab_to_srgb here. Nothing in the pipeline
+// makes the trip back: a match is an Oklab comparison and its answer is a
+// palette ENTRY, so the colour comes out of palette_tex rather than out of a
+// conversion. One was carried here unused for a while, and an unused copy of a
+// formula that has to stay in step with tools/color.py is exactly the silent
+// drift the oracle check exists to catch -- with nothing on the other side of
+// the trade. tools/color.py keeps its oklab_to_srgb, which the quantizer and
+// tools/ramp.py both need.
 
 const float PF_TAU = 6.28318530718;
 

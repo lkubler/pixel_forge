@@ -171,6 +171,37 @@ Hence `screen_is_linear` and `albedo_is_linear` as two separate uniforms in
 8,114 are each 1–3 least-significant-bits off their palette entry, which is a
 framebuffer precision question that has not been chased down.
 
+### …and for a long time the table was not wired up
+
+Both uniforms were being set from one function, `PixelPost.screen_is_linear()`,
+in `pixel_post.gd` and again in `materials.gd`. Under Compatibility that
+returned false for both, which is the **(no, no)** row — the second-worst of
+the four. So the sweep above was run, the answer was written down here, in
+`docs/transparency.md`, in the addon README and in the handover, and the code
+went on running the wrong row for weeks.
+
+Nothing caught it because nothing could. Under Forward+ both answers are true,
+so every desktop frame and every check in this repo was unaffected; the only
+build that saw it was the one nobody runs. And its symptom is every colour in
+the frame sitting a hair off its palette entry, which looks like nothing.
+
+Re-run on today's code, the sweep reproduces:
+
+| screen linear | albedo linear | off-palette pixels |
+|---|---|---|
+| no | no | 60,234 ← what the code was doing |
+| no | yes | 228,795 |
+| **yes** | **no** | **6,663** ← what it does now |
+| yes | yes | 228,795 |
+
+`screen_is_linear()` now returns true unconditionally and `albedo_is_linear()`
+carries the renderer test. The remaining 6,663 are the 1–3 LSB question above:
+six colours, each 0.001–0.007 from its nearest allowed entry.
+
+This does **not** move picture parity, and it was never going to — the
+paragraph below is still the whole story. It closes the colour-space row and
+nothing else.
+
 ### The part that makes this a project rather than a fix
 
 Palette conformance was the wrong thing to optimise. Measured against the
@@ -190,7 +221,7 @@ would have to start, and it is a bigger job than the normals question was.
 |---|---|
 | normals without the buffer | **solved**, measured, shipped |
 | shaders compile under Compatibility | **yes** |
-| colour-space handling | mostly, 1–3 LSB outstanding |
+| colour-space handling | the right row is now actually wired up; 1–3 LSB outstanding |
 | lighting parity | **no** — 33/255 mean on the lit frame |
 | outlines under Compatibility | **no** — not visible in the frame at all |
 | a web build that looks like the desktop build | **not yet** |

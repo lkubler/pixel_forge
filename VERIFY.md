@@ -19,9 +19,9 @@ Everything below was executed on this machine — Godot 4.7.2, Metal, Forward+.
 | `tools/palette.py` | 24,611 colours off real art, reduced to a coherent 32-entry palette |
 | `tools/selftest.py` | the reference chain alone, no GPU: 19 colours out, all on-palette |
 | sub-pixel offset | `./check.sh motion` — 2 of 8 quarter-pixel steps change the view with it off, 8 of 8 with it on |
-| performance | `./check.sh bench` — 2.54 ms/frame at 320x180 with everything on; the look itself below the noise floor |
+| performance | `./check.sh bench` — 1.85 ms/frame at 320x180 with everything on, and every configuration within the noise floor of every other: the look, the outline pass and the mask pass are all free at shipping resolution. The cost only clears the floor at `--res 1920x1080`, where the look is 0.69 ms |
 | the Oklab precompute | 1080p: the look went 2.37 ms → 0.79 ms, and the oracle still reports 99.92% |
-| mask pass scaling | +0.70 ms at 6 objects, +0.66 ms at 300, +1.51 ms at 1200 |
+| mask pass scaling | at 320x180, indistinguishable from zero at 0, 200 and 800 extra objects — all six configurations land on the same 1.84 ms floor. Re-measured after the bench was rewritten; the older per-object numbers in this table came out of the mean-of-one-block estimator and are not reliable |
 | ramp generator | 8 ramps, 32 colours, hue rotating toward the sky in shadow and the sun in light |
 | hue shift in both implementations | oracle still agrees at 99.75% with the shift live on both sides |
 | posterize_range | `tools/levels.py` measured the demo at L 0.42–0.53 for 80% of pixels — 8 bands across 0..1 put 7 of them where there was no image |
@@ -172,6 +172,39 @@ project would ever take.
 A surface with no material at all resolves to nothing, keeps what the importer
 gave it, renders obviously wrong and warns. Deliberate: a surface quietly
 defaulting to `stone` is a mistake nobody finds.
+
+## The sweep, and what measuring the measurer found
+
+The handover's next job was a sweep: *is this here because a game needs it, or
+because a demo was built on it?* Four of the findings were not about features
+at all.
+
+| | |
+|---|---|
+| **the bench was measuring the machine** | Each configuration was timed once, as one contiguous block, and the block's MEAN was reported. Any interference during a block lands entirely on whichever configuration was running, and nothing in the output says so. At 1920x1080 it reported "no outline pass" at 7.41 ms against 4.49 ms for everything on — switching work OFF measured 65% SLOWER — and the same command minutes later put the outline pass at +1.84 ms where the first run said **-2.93 ms**. Every performance number this repo had ever quoted came out of that estimator. Rewritten: configurations INTERLEAVED across five rounds, the MINIMUM reported rather than the mean (interference is strictly additive, so the fastest round observed is the only estimator one bad round cannot move), and the round-to-round agreement printed beside each reading. Three consecutive runs now put the outline pass at +0.5637, +0.5819 and +0.5823 ms, against a 4.8 ms swing and a sign flip before |
+| **a measured answer was never wired up** | `screen_is_linear` and `albedo_is_linear` were both set from `PixelPost.screen_is_linear()`, in two places. The four-way sweep in `docs/web-export.md` had already identified (yes, no) as the right row; the code was running (no, no). Under Compatibility that is 60,234 off-palette pixels against 6,663 — and under Forward+ both answers are true, so no desktop frame and no check in this repo could see it. See `docs/web-export.md` |
+| **`assert()` was doing data validation** | Four of them in the addon, guarding a missing look, material library or camera rig. Godot STRIPS `assert()` from a release export, so all four held in the editor and in every check here — all debug builds — and vanished in the only build a player runs. A missing look then returned null from `JSON.parse_string` and the next `data["quantize"]` crashed on a null index, inside the engine, naming nothing. An addon's data files are precisely what goes missing when somebody installs it. `Look.read_json` now reports the path and the fix through `push_error`, which survives the export |
+| **a dead branch defended by a wrong comment** | `plugin.gd` skipped any setting whose `get_setting(name, null)` came back null, explaining that an absent setting reads back that way and its default already matches. Probed on 4.7.2 in a project with no `[rendering]` block: all seven return real values, never null. So the branch could not fire — and had it fired it would have hidden the one setting on the list whose engine default is wrong, `default_texture_filter`, which ships as 1 (linear) and wants 0. The check was right by accident, resting on a comment inviting somebody to make it wrong on purpose. Verified after: in the deliberately-empty acceptance project it reports exactly that one setting |
+
+## What the shader was paying for twice
+
+Found by reading the post pass as a hot loop rather than as a description of
+the look. All four are exact — `./check.sh shot` on the demo, grove and mare
+came back **byte-identical** before and after, and `./check.sh level` still
+round-trips 230400/230400.
+
+| | |
+|---|---|
+| the whole-palette search ran on every ramped pixel | The ramp escape hatch asks "is every ramp in the running markedly worse than the palette at large", which needs a search of all 32 entries. It ran unconditionally and then threw the answer away on the ~99% of pixels that stayed on their ramp — so the feature whose entire purpose is to avoid searching the palette was doing that search anyway. A ramp is a SUBSET of the palette, so `d_all <= d_ramp` always; if `d_ramp` is already within `ramp_tolerance` of zero then `d_ramp - d_all <= d_ramp <= tolerance` whatever `d_all` is, and the surface provably stays on its ramp. Skipped outright on those pixels |
+| the centre pixel was read three times | `view_depth(SCREEN_UV)` was computed by `is_edge`, by the atmosphere and by the background test; `view_normal(SCREEN_UV)` by `is_edge` and again by the lit rim; `read_profile(SCREEN_UV)` once for the band range and once for the ramp span. Under `normals_source 1` a single normal is five depth taps and five inverse-projection multiplies, so the most expensive arithmetic in the shader was the part being repeated. Hoisted to one read each |
+| the off-ramp path searched the palette twice | `nearest_in_span(lab, 0, palette_size)` found the index, then `pf_snap_to_palette` searched the same range again for the same `lab`. Only an outline moves the lightness in between and so needs the second search; without one the answer was already in hand |
+| a divide inside the neighbour loop | `depth_threshold / slope` recomputed per neighbour from values that do not change across the loop |
+
+Measured on the rewritten bench, at `--res 1920x1080` where per-pixel cost
+clears the noise floor: the look went **0.945 ms → 0.689 ms, 27% cheaper**, and
+the whole frame 2.79 → 2.55 ms. At 320x180 it was free before and is still
+free; this is headroom for a bigger frame or a busier scene, not a fix for
+anything that was slow.
 
 ## Three things a thrown-away demo found
 

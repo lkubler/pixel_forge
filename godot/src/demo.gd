@@ -529,68 +529,209 @@ func _horizon(prefix: String) -> void:
 		print("[horizon] %s  elevation %s deg, target y %s" % [out, kv[0], kv[1]])
 
 func _bench() -> void:
-	## Wall clock, vsync off. Two earlier attempts at this measured nothing:
-	## with vsync ON every configuration comes back at 16.67ms because that is
-	## what 60Hz is, and viewport_get_measured_render_time_gpu returns a flat
-	## zero on this Metal backend -- the API exists and is not implemented.
+	## Wall clock, vsync off, INTERLEAVED, and reported as a minimum.
 	##
-	## So the honest number is how long a frame actually takes with nothing
-	## throttling it. At 320x180 the whole look is far below the noise floor,
-	## which is itself the answer -- but it means the only way to SEE the
-	## per-pixel cost is to run the same shader over more pixels. Hence --res.
+	## Two earlier attempts measured nothing: with vsync ON every
+	## configuration comes back at 16.67ms because that is what 60Hz is, and
+	## `viewport_get_measured_render_time_gpu` returns a flat zero on this
+	## Metal backend -- re-probed on Godot 4.7.2, still zero, the API exists
+	## and is not implemented. So wall clock is the only instrument available.
+	##
+	## The third attempt measured the machine. Each configuration was timed
+	## once, as one contiguous block, and the mean of that block was reported.
+	## A wall-clock mean over one block is the one estimator that cannot
+	## survive this: any interference during a block -- another Godot still
+	## shutting down, a browser waking a core, the GPU clocking down -- lands
+	## entirely on whichever configuration happened to be running, and nothing
+	## in the output says so. At 1920x1080 that produced "no outline pass" at
+	## 7.41ms against 4.49ms for everything on: switching work OFF measured 65%
+	## SLOWER, and a re-run of the same command minutes later reported the
+	## outline pass costing +1.84ms where the first said -2.93ms. Every
+	## performance number this repo has ever quoted came out of that.
+	##
+	## Three things fix it, and they are all about the estimator rather than
+	## the clock:
+	##
+	##   INTERLEAVE. Every configuration is measured once per round, in order,
+	##   and the rounds repeat. Interference now hits every configuration
+	##   roughly equally instead of landing on one.
+	##
+	##   TAKE THE MINIMUM, not the mean. Interference is strictly additive --
+	##   nothing makes a frame render faster than the hardware can -- so the
+	##   fastest round observed is the closest estimate of the real cost, and
+	##   it is the only estimator a single bad round cannot move.
+	##
+	##   SAY WHAT THE SPREAD WAS. A minimum with no spread beside it hides
+	##   exactly the contamination this is for. If the best and worst rounds of
+	##   a configuration disagree by more than a little, the number is quoted
+	##   with a warning instead of quietly.
+	##
+	## What it still cannot do is measure something smaller than the noise
+	## floor. At 320x180 the whole look is well under it, which IS the answer
+	## for a shipping frame -- and is why --res exists, to run the same
+	## per-pixel shader over enough pixels for the cost to clear the floor.
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 0
 
-	var frames := int(args.get("frames", 240))
+	var frames := int(args.get("frames", 80))
+	var rounds := int(args.get("rounds", 5))
 	var extra := int(args.get("load", 0))
 	if extra > 0:
 		_add_load(extra)
 
-	# This measures WALL CLOCK, so it measures the machine too. A reading taken
-	# while another Godot instance is still shutting down came back at 9.97ms
-	# against 3.45ms moments later -- a 3x "regression" that was another
-	# process. Run it on a quiet machine, and distrust any single reading that
-	# disagrees with the one before it.
-	print("[bench] %dx%d (%d px), %d frames per configuration, %d extra objects"
-		% [stage.frame.x, stage.frame.y, stage.frame.x * stage.frame.y, frames, extra])
-	print("[bench] %-24s %10s %9s" % ["configuration", "ms/frame", "fps"])
-
-	var results := {}
-	for cfg in [
+	# Name, then quantize / outlines / mask / palette size.
+	var configs := [
 		["everything on",      true,  true,  true,  32],
 		["no outline pass",    true,  false, true,  32],
 		["no mask viewport",   true,  true,  false, 32],
-		["no palette snap",    false, false, false, 32],
+		["no look at all",     false, false, false, 32],
 		["palette 16 entries", true,  true,  true,  16],
 		["palette 8 entries",  true,  true,  true,  8],
-	]:
-		stage.post.quantize_enabled = cfg[1]
-		stage.post.outlines_enabled = cfg[2]
-		stage.post.mask_enabled = cfg[3]
-		stage.post.push_uniforms()
-		stage.post.set_palette_size(int(cfg[4]))
-		# Warm up before timing: the first frames after a uniform change
-		# include shader variant compilation, which is real but is not the
-		# per-frame cost being asked about.
-		for _w in 30:
-			await RenderingServer.frame_post_draw
-		var t0 := Time.get_ticks_usec()
-		for _i in frames:
-			await RenderingServer.frame_post_draw
-		var ms := float(Time.get_ticks_usec() - t0) / 1000.0 / float(frames)
-		results[cfg[0]] = ms
-		print("[bench] %-24s %10.4f %9.0f" % [cfg[0], ms, 1000.0 / ms])
+	]
 
-	var full: float = results["everything on"]
+	print("[bench] %dx%d (%d px), %d rounds x %d frames, %d extra objects"
+		% [stage.frame.x, stage.frame.y, stage.frame.x * stage.frame.y,
+		   rounds, frames, extra])
+
+	# One long warm-up for the whole run rather than one per configuration.
+	# What the old per-configuration warm-up was for -- shader variant
+	# compilation after a uniform change -- does not happen: these are plain
+	# uniform writes and compile nothing. What does need warming is the GPU
+	# clock, and that is a property of the run, not of a configuration.
+	_bench_configure(configs[0])
+	for _w in 120:
+		await RenderingServer.frame_post_draw
+
+	var rows := {}
+	for cfg in configs:
+		rows[cfg[0]] = [] as Array[float]
+	for _r in rounds:
+		for cfg in configs:
+			_bench_configure(cfg)
+			# A handful of frames to let the pipeline reach steady state after
+			# the switch, without being long enough to absorb a transient.
+			for _w in 8:
+				await RenderingServer.frame_post_draw
+			var t0 := Time.get_ticks_usec()
+			for _i in frames:
+				await RenderingServer.frame_post_draw
+			rows[cfg[0]].append(float(Time.get_ticks_usec() - t0) / 1000.0 / float(frames))
+
+	# Two numbers per configuration, and they answer different questions.
+	#
+	# best      the estimate: the fastest round, the one interference cannot
+	#           have inflated.
+	# settled   how well that estimate is PINNED -- the gap between the fastest
+	#           round and the second fastest. If the two best rounds agree to
+	#           0.002ms then the minimum is determined to about that, and a
+	#           0.5ms difference between configurations is real however badly
+	#           some third round was contaminated.
+	#
+	# Using the full spread for this instead was the obvious thing and it is
+	# wrong by about two orders of magnitude: the spread measures the worst
+	# round, which is a contamination report, not the uncertainty of a
+	# minimum. It made a run with one bad round declare every genuine cost
+	# unmeasurable.
+	var best := {}
+	var settled := {}
+	var spread := {}
+	for cfg in configs:
+		var name: String = cfg[0]
+		var r: Array = rows[name]
+		r.sort()
+		best[name] = r[0]
+		settled[name] = (r[1] - r[0]) if r.size() > 1 else r[0]
+		spread[name] = r[r.size() - 1] - r[0]
+
+	print("[bench] %-20s %9s %9s %8s %9s"
+		% ["configuration", "ms/frame", "fps", "spread", "settled"])
+	var noisy := false
+	for cfg in configs:
+		var name: String = cfg[0]
+		var lo: float = best[name]
+		# 15% is the line between "the rounds agreed" and "something else was
+		# running". Reported per configuration rather than as one verdict,
+		# because a single contaminated configuration is the failure mode that
+		# produced the impossible numbers -- and it no longer suppresses the
+		# rest, because the deltas are judged against `settled`.
+		var flag := ""
+		if float(spread[name]) > lo * 0.15:
+			flag = "  <-- noisy"
+			noisy = true
+		print("[bench] %-20s %9.4f %9.0f %7.1f%% %9.4f%s"
+			% [name, lo, 1000.0 / lo, float(spread[name]) / lo * 100.0,
+			   float(settled[name]), flag])
+
+	var full: float = best["everything on"]
 	var px := float(stage.frame.x * stage.frame.y)
+	# The floor every delta is judged against: the worst `settled` in the run,
+	# which is how stably this run could pin ANY minimum.
+	#
+	# Not the worst spread -- that is a contamination report and swallows real
+	# 0.5ms costs whole. And not each pair's own settled either: at 320x180
+	# every configuration lands on the same ~1.8ms CPU floor, and two minima of
+	# the same floor measured minutes apart wander by more than either one's
+	# internal agreement. One common floor is the honest reading of "this run
+	# cannot resolve anything smaller than this".
+	var floor_ms := 0.0
+	for cfg in configs:
+		floor_ms = maxf(floor_ms, float(settled[cfg[0]]))
 	print("[bench] --")
-	print("[bench] outline pass           %+8.4f ms" % (full - float(results["no outline pass"])))
-	print("[bench] mask viewport          %+8.4f ms" % (full - float(results["no mask viewport"])))
-	print("[bench] whole look             %+8.4f ms" % (full - float(results["no palette snap"])))
-	print("[bench] 16 more palette steps  %+8.4f ms" % (full - float(results["palette 16 entries"])))
-	print("[bench] the look, per megapixel%+8.4f ms" %
-		((full - float(results["no palette snap"])) * 1e6 / px))
+	print("[bench] resolvable this run     %8.4f ms" % floor_ms)
+	_bench_delta("outline pass", full, float(best["no outline pass"]), floor_ms)
+	_bench_delta("mask viewport", full, float(best["no mask viewport"]), floor_ms)
+	_bench_delta("the whole look", full, float(best["no look at all"]), floor_ms)
+	_bench_delta("16 more palette steps", full, float(best["palette 16 entries"]), floor_ms)
+	var look_cost := full - float(best["no look at all"])
+	if look_cost > floor_ms:
+		print("[bench] the look, per megapixel %+8.4f ms" % (look_cost * 1e6 / px))
 	print("[bench] budget at 60fps is 16.67 ms/frame")
+	if noisy:
+		print("[bench] WARNING: a configuration's rounds disagreed by more than 15%.")
+		print("[bench]   Something else was using the machine. Re-run on a quiet one")
+		print("[bench]   before quoting any of these numbers.")
+
+func _bench_configure(cfg: Array) -> void:
+	stage.post.quantize_enabled = cfg[1]
+	stage.post.outlines_enabled = cfg[2]
+	stage.post.mask_enabled = cfg[3]
+	# push_uniforms resets palette_size from the look, so the override has to
+	# come after it rather than before.
+	stage.post.push_uniforms()
+	stage.post.set_palette_size(int(cfg[4]))
+
+func _bench_delta(label: String, full: float, without: float, floor_ms: float) -> void:
+	## Three outcomes, and keeping them apart is the point.
+	##
+	## A difference BIGGER than the noise floor is a cost, and gets a number.
+	##
+	## A difference smaller than the floor -- including a slightly negative one
+	## -- is not a cost and not a bug. It means this configuration's work does
+	## not clear the floor, which at 320x180 is the honest answer for the whole
+	## look and is worth saying in those words rather than as a number nobody
+	## should quote. Reporting it as "+0.0017 ms" invites somebody to believe
+	## the third decimal place.
+	##
+	## A difference MORE negative than the floor is impossible -- doing less
+	## work cannot take longer by more than the measurement error -- so it is
+	## named as a broken measurement rather than printed as a quantity.
+	var d := full - without
+	if d <= floor_ms and d >= -3.0 * floor_ms:
+		# Either genuinely too small to resolve, or negative by no more than
+		# the jitter in the floor itself -- two minima of the same CPU-bound
+		# floor, measured minutes apart, wander by about that much.
+		print("[bench] %-24s   under the noise floor" % label)
+	elif d < 0.0:
+		# Negative by MORE than three times what this run can resolve. Doing
+		# less work cannot take that much longer, so the measurement is wrong
+		# rather than surprising, and it is named as such instead of being
+		# printed as a quantity somebody might quote. The reading that forced
+		# this check was -2.93ms against a floor near 0.01 -- out by 300x, not
+		# by jitter.
+		print("[bench] %-24s %+8.4f ms  <-- IMPOSSIBLE, measurement is bad"
+			% [label, d])
+	else:
+		print("[bench] %-24s %+8.4f ms" % [label, d])
 
 func _add_load(n: int) -> void:
 	## Something for the mask pass to choke on. It re-renders the whole scene,

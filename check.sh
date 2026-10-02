@@ -39,6 +39,8 @@
 #                                    #   does a chair come out the right colours
 #   ./check.sh torch                 # a coloured light that can actually CHANGE
 #                                    #   a colour, not just brighten it
+#   ./check.sh emissive              # a surface that lights itself, and the
+#                                    #   cone light
 #   ./check.sh contact               # darkening where forms meet -- and that it
 #                                    #   stays a thin line, not a shading pass
 #   ./check.sh cycle                 # palette cycling: the colours turn, the
@@ -561,6 +563,53 @@ torch)
 	python3 tools/sheet.py --out /tmp/pf_torch_sheet.png --zoom 1 --columns 1 \
 		/tmp/pf_torch_off.png /tmp/pf_torch_plain.png /tmp/pf_torch_ramp.png >/dev/null
 	echo "open /tmp/pf_torch_sheet.png -- no light, light, light naming a ramp"
+	;;
+emissive)
+	# A surface that is its own light source, and the cone light.
+	#
+	# Two questions, and the second is the one that matters. Does an emissive
+	# surface land on the bright end of its ramp and stay on-palette? And does
+	# switching emission OFF change the frame -- because if it does not, the
+	# uniform never reached the shader and the lamp was rendering its flat
+	# albedo, which passes the palette check perfectly while glowing not at all.
+	# That is exactly how the authored-texture path was found dead once before.
+	need_godot
+	"$GODOT" --path "$PROJECT" -- --rig three_quarter --torch accent \
+		--shot /tmp/pf_em_on.png >/dev/null
+	"$GODOT" --path "$PROJECT" -- --rig three_quarter --torch accent --no-emission \
+		--shot /tmp/pf_em_off.png >/dev/null
+	"$GODOT" --path "$PROJECT" -- --rig three_quarter --spot accent \
+		--shot /tmp/pf_spot.png >/dev/null
+	echo
+	python3 tools/check_look.py --look "$LOOK" -q /tmp/pf_em_on.png /tmp/pf_spot.png
+	echo
+	python3 - <<-'EOF'
+	import sys
+	sys.path.insert(0, "tools")
+	import png
+	a = png.read("/tmp/pf_em_off.png"); b = png.read("/tmp/pf_em_on.png")
+	moved = sum(1 for i in range(0, len(a.px), 4) if a.px[i:i+3] != b.px[i:i+3])
+	if moved == 0:
+	    print("DEAD: switching emission off changed nothing. The uniform is not")
+	    print("reaching the shader and the lamp is rendering its flat albedo --")
+	    print("which still passes the palette check.")
+	    sys.exit(1)
+	print("ok -- emission reaches the frame (%d pixels depend on it)" % moved)
+	EOF
+	python3 - <<-'EOF'
+	import sys
+	sys.path.insert(0, "tools")
+	import png
+	a = png.read("/tmp/pf_em_on.png"); b = png.read("/tmp/pf_spot.png")
+	moved = sum(1 for i in range(0, len(a.px), 4) if a.px[i:i+3] != b.px[i:i+3])
+	if moved == 0:
+	    print("DEAD: the spot light renders the same frame as the point light.")
+	    sys.exit(1)
+	print("ok -- PixelSpotLight lands a different shape (%d pixels)" % moved)
+	EOF
+	python3 tools/sheet.py --out /tmp/pf_emissive_sheet.png --zoom 1 --columns 1 \
+		/tmp/pf_em_off.png /tmp/pf_em_on.png /tmp/pf_spot.png >/dev/null
+	echo "open /tmp/pf_emissive_sheet.png -- emission off, on, and the spot cone"
 	;;
 contact)
 	# Contact shading: does it darken where forms MEET, and only there?

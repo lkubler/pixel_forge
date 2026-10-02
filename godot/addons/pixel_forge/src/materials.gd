@@ -22,6 +22,11 @@ var _animated: Array = []
 ## and the frame compared -- a feature with no way to turn it off has no way to
 ## prove it is doing anything.
 var _textured: Array = []
+## Materials that light themselves, so emission can be switched off and the
+## frame compared -- the same rule _textured follows: a feature with no way to
+## turn it off has no way to prove it is doing anything.
+var _emissive: Array = []
+var _emission_strength: Dictionary = {}
 
 ## One entry per material, in the order get_material first built them: the
 ## ramp it snaps within, and the lightness range its bands are spent across.
@@ -109,6 +114,13 @@ func get_material(name: String) -> ShaderMaterial:
 	m.set_shader_parameter("feature", float(d.get("feature", 3.0)))
 	m.set_shader_parameter("contrast", float(d.get("contrast", 0.1)))
 	m.set_shader_parameter("seed", float(d.get("seed", 0.0)))
+	# A surface that is its own light source. It lights nothing but itself --
+	# see the note in pixel_surface.gdshader -- so a glowing lamp is this plus a
+	# PixelLight beside it.
+	var emit := float(d.get("emission", 0.0))
+	m.set_shader_parameter("emission", emit)
+	if emit > 0.0:
+		_emissive.append(m)
 	# Which run of palette entries this material shades along. -1 when the
 	# material names no ramp or the palette has none, which the shader reads as
 	# "snap across the whole palette" -- the behaviour everything had before.
@@ -366,6 +378,20 @@ func _apply_to(node: Node, stats: Dictionary) -> void:
 				stats["by_colour"] += 1
 	for child in node.get_children():
 		_apply_to(child, stats)
+
+func emission_enabled(on: bool) -> void:
+	## Switch every emissive material back to an ordinary surface. Used by
+	## `./check.sh emissive` as the counter-test: if the frame is identical with
+	## it off, emission was never reaching the shader and the lamp was being
+	## read as its flat albedo -- which still passes the palette check.
+	for m in _emissive:
+		if not _emission_strength.has(m):
+			_emission_strength[m] = m.get_shader_parameter("emission")
+		m.set_shader_parameter("emission",
+			_emission_strength[m] if on else 0.0)
+
+func emissive_count() -> int:
+	return _emissive.size()
 
 func textures_enabled(on: bool) -> void:
 	## Switch the image path off, leaving every material's flat albedo. Used by

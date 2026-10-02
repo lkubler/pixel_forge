@@ -380,9 +380,13 @@ func attach_lights(node: Node) -> int:
 		n += 1
 	return n
 
-static func _find_lights(node: Node) -> Array[PixelLight]:
-	var out: Array[PixelLight] = []
-	if node is PixelLight:
+static func _find_lights(node: Node) -> Array[Node]:
+	## Both light nodes, matched by class rather than by a duck-typed method
+	## name. GDScript has single inheritance and these two have to extend
+	## OmniLight3D and SpotLight3D, so there is no common base to match on --
+	## what they share lives in PixelLightRamp instead.
+	var out: Array[Node] = []
+	if node is PixelLight or node is PixelSpotLight:
 		out.append(node)
 	for child in node.get_children():
 		out.append_array(_find_lights(child))

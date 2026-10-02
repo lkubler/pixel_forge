@@ -250,7 +250,23 @@ pixels added to the foliage ramp and 183 taken away from the warm accent ramp.
 A light now names a ramp and that ramp joins the set the post pass always
 searches; the lighting decides per pixel which surfaces are near enough to land
 there. No light knows about any other, so two overlapping coloured lights simply
-both compete. `PixelLight` is the node; `./check.sh torch` is the proof.
+both compete. `PixelLight` is the point light and `PixelSpotLight` the cone; `./check.sh
+torch` is the proof. A cone is its own node rather than a flag because it is a
+different art decision: a lantern or a shaft through a grate draws a SHAPE on
+what it lands on, and at this resolution a shape reads as geometry rather than
+as lighting.
+
+**Emissive materials.** `emission` on a material makes a surface its own light
+source: it lands on the bright end of its own ramp, so a lamp is a flat shape
+in the lightest two or three entries with no halo -- which is how a drawn light
+source looks, since a halo in pixel art is drawn as a shape too. It lights
+NOTHING but itself, because an emissive surface needs real GI to illuminate its
+surroundings and this pipeline has that off. So a glowing lamp is a `lamp`
+material plus a PixelLight beside it, and keeping them apart is right anyway:
+the colour a lamp IS and the colour it CASTS are often different.
+`./check.sh emissive`, which counter-tests by switching emission off -- the
+failure to catch is a lamp rendering its flat albedo, which passes the palette
+check perfectly while glowing not at all.
 
 **Contact shading.** `./check.sh contact`. See the decision below for why this
 rather than more lights.

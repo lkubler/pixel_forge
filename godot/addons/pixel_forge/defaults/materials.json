@@ -129,6 +129,16 @@
       "ramp": "clay",
       "_note": "Woven fabric -- a seat, an awning, a banner. Pattern 5 is the weave, which at two texels gives cloth something happening at the pixel level without reading as noise.",
       "_ramp_note": "On clay, not sky. It was put on the sky ramp first and a chair's seat came out the colour of the background it was standing against -- invisible, and passing every check while being so. That is the third time this exact mistake has been made here: a character on the ground's ramp, water on the sky's, and now a seat on the sky's. A material wants a ramp nothing BEHIND it is using, and it is worth checking against the backdrop rather than against the palette strip."
+    },
+    "lamp": {
+      "albedo": "#d1a900",
+      "tint": "#f9e2b0",
+      "tint_mix": 0.2,
+      "pattern": 0,
+      "contrast": 0.04,
+      "emission": 2.2,
+      "ramp": "accent",
+      "_note": "A surface that is its own light source. emission is added to the lit colour and the post pass snaps the result like anything else, so it lands on the bright end of the accent ramp and stays a palette colour -- a flat shape in the lightest entries, with no halo, because a halo in pixel art is drawn as a shape too. It lights NOTHING but itself: Godot needs real GI for an emissive surface to illuminate its surroundings and this pipeline has that off, so a glowing lamp is this material for the object plus a PixelLight beside it for the light. Keeping them separate is right anyway -- the colour a lamp IS and the colour it CASTS are not always the same. contrast is near zero because a light source should not have surface texture."
     }
   },
   "_water_note": "foam_depth and depth_fade are measured ALONG THE VIEW RAY, not vertically. A shelf 0.18 units under the surface is 0.36 of water away at a 30 degree camera and 0.18 at a side-on one, so the same pond foams differently per rig. Tune foam_depth against the rig the game actually ships in.",

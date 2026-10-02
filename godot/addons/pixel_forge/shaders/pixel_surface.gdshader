@@ -57,6 +57,22 @@ uniform int profile_id = -1;
 uniform sampler2D albedo_tex : source_color, filter_nearest, repeat_enable;
 uniform bool use_texture = false;
 
+// A surface that is its own light source.
+//
+// Not a glow and not a bloom: EMISSION is added to the lit colour and the post
+// pass then snaps the result like any other pixel, so a lamp lands on the
+// BRIGHT END OF ITS OWN RAMP and stays a colour the palette has. That is what a
+// drawn light source looks like -- a flat shape in the lightest two or three
+// entries of its ramp, with no halo at all, because a halo in pixel art is
+// drawn as a shape too and not as a falloff.
+//
+// It lights nothing but itself. Godot needs real GI for an emissive surface to
+// illuminate its surroundings, which this pipeline has off -- so a glowing lamp
+// is a `lamp` material for the object and a PixelLight beside it for the light,
+// and those are two separate decisions on purpose: the colour a lamp IS and the
+// colour it CASTS are not always the same, and a pixel artist picks them apart.
+uniform float emission : hint_range(0.0, 4.0) = 0.0;
+
 varying vec3 world_pos;
 varying vec3 world_normal;
 
@@ -145,6 +161,12 @@ void fragment() {
 		c = texture(albedo_tex, UV).rgb;
 	}
 	ALBEDO = c * (1.0 + (v - 0.5) * 2.0 * contrast);
+	if (emission > 0.0) {
+		// From the material's own colour rather than from a second one. A lamp
+		// whose emission is a different hue from its albedo reads as two
+		// objects in the same place once the palette snap has banded both.
+		EMISSION = ALBEDO * emission;
+	}
 	// The profile this surface uses, smuggled out through the roughness
 	// channel of the normal buffer so the post pass can snap within one ramp
 	// instead of across the whole palette.

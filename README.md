@@ -79,7 +79,14 @@ Built after `greenhouse_idle`, where hand-drawn art was the bottleneck.
   names a RAMP, and that ramp joins the set the post pass always searches -- so
   a torch warms the stone it falls on, using colours the palette already has.
   No light knows about any other, so two overlapping coloured lights simply
-  both compete. `./check.sh torch`.
+  both compete. `PixelSpotLight` is the same thing with a cone.
+  `./check.sh torch`.
+- **Things that glow.** `emission` on a material makes a surface its own light
+  source, landing on the bright end of its own ramp -- a flat shape in the
+  lightest entries with no halo, which is how a drawn light source looks. It
+  lights nothing but itself, so a glowing lamp is an emissive material plus a
+  `PixelLight` beside it; the colour a lamp IS and the colour it CASTS are
+  often different and this keeps them separate. `./check.sh emissive`.
 - **Contact shading, where lighting cannot reach.** A flat-shaded box has one
   normal per face, so no light at any energy gives a torso volume -- measured,
   a rim light from 1.1 to 16.0 energy moved twelve pixels and then stopped.

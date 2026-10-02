@@ -219,6 +219,90 @@ contains, and will tell you if a material names a ramp that is not there.
 
 ---
 
+## Form, and the one thing geometry still has to do
+
+Everything above is about colour, and colour is most of it. There is exactly
+one thing left that only the MESH can supply, and it is worth knowing before
+you model a character.
+
+**A flat-shaded face has one normal, so it takes one colour.** A torso modelled
+as a single box is a single flat shape in the final frame, and no amount of
+lighting changes that — measured on the test walker, a rim light swept from 1.1
+to 16.0 energy moved twelve pixels and then stopped moving any, because there
+is no curvature anywhere for a light to graze. Everything here is deliberately
+flat-shaded (smooth normals round off the creases the outline pass looks for),
+so this is structural rather than a setting.
+
+Two things give a form volume, and neither is lighting:
+
+- **Contact shading**, which is free and automatic. It darkens where forms MEET
+  — the neck, the armpit, the gap between two legs, where an arm crosses a
+  torso — by stepping down the material's own ramp. It needs no normals, which
+  is exactly why it works on flat geometry. You get it by *having* contacts:
+  an arm modelled flush against a torso has none, and an arm that overlaps it
+  in depth has several.
+- **More faces where you want more values.** A bevel, a chamfer or one extra
+  loop is the only way to make a single surface carry two shades. This is the
+  one place where adding geometry buys something the look cannot.
+
+So: keep the primitive count low everywhere it does not matter, and spend it on
+the few forms that have to read as round — a head, a shoulder, a helmet.
+`./check.sh debug contact` shows what the contact pass found; thin lines mean it
+is working, and a form with none of them is a form with nothing to grip.
+
+---
+
+## Materials can do three more things
+
+All three are fields in `look/materials.json` and none of them touches the
+mesh.
+
+- **`specular`** gives a material a highlight: a hard little shape at the top
+  of a form, in a palette colour, not a gloss. For what is wet, polished, metal
+  or alive — an eye, a blade, a helmet, a puddle. Leave it off for stone, earth
+  and bark, where a highlight reads as a mistake. `specular_tight` controls how
+  small it is; raise it if the highlight is a region rather than a glint.
+  `./check.sh highlight`.
+- **`emission`** makes a surface its own light source. It lands on the bright
+  end of its own ramp, so a lamp is a flat shape in the lightest two or three
+  entries with no halo — which is how a drawn light source looks, because a
+  halo in pixel art is drawn as a shape too. **It lights nothing but itself.**
+  A glowing lamp is this material for the object *plus* a `PixelLight` beside
+  it for the light it casts, and keeping them apart is right anyway: the colour
+  a lamp IS and the colour it CASTS are often different.
+  `./check.sh emissive`.
+- **`cycle`**, in the look rather than the material, rotates the colours within
+  one ramp on the stepped clock. Water, lava, a rune that pulses. The ramp has
+  to be ORDERED for it — dark to light reads as a wave travelling through the
+  surface, and a ramp of unrelated colours reads as flicker.
+  `./check.sh cycle`.
+
+---
+
+## Lights are art direction too
+
+A light in this pipeline can name a **ramp**, and it changes what a light is
+able to do.
+
+Without one, a coloured light can only change a surface's LIGHTNESS: a warm
+torch on green grass makes brighter green, because every surface is confined to
+the run of entries its own material declared. Naming a ramp puts that ramp in
+the running for every surface the light reaches, so the torch can warm the
+stone instead of just brightening it.
+
+- `PixelLight` is a point light, `PixelSpotLight` a cone.
+- `color_from_ramp` is on by default and should usually stay on: it takes the
+  light's colour from the brightest entry of the ramp it paints with, so a
+  light physically cannot aim the frame at a colour the palette lacks.
+- **Give every light that shares an art direction the same ramp.** Four open
+  ramps exist in total, and each is searched on every ramped pixel, so twenty
+  torches on one warm ramp cost what one does.
+
+`./check.sh torch` shows the difference between a light that names a ramp and
+one that does not.
+
+---
+
 ## The order to actually work in
 
 1. **Block it out** with primitives at the right *size*. Check the size with
@@ -228,7 +312,9 @@ contains, and will tell you if a material names a ramp that is not there.
 3. **Name materials.** Split meshes only where the colour has to change.
 4. **Look at it quantized** — `./check.sh shot` or `./check.sh view <scene>`.
    This is the only view that matters, because it is the one the game shows.
-5. **Texture last, and rarely.**
+5. **Check the contacts** — `./check.sh debug contact`. A form that reads as
+   flat usually has nothing touching anything.
+6. **Texture last, and rarely.**
 
 ---
 
@@ -244,7 +330,11 @@ costs and none of them apply here:
 - smooth-shade or set up smoothing groups
 - pick colours per object
 - model surface detail
+- bake or place a light where something glows — `emission` on the material
 - re-export when the art direction changes
+
+The one exception to "never model detail" is the note on form above: add faces
+where a surface has to carry more than one shade, and nowhere else.
 
 The glTF carries materials for **nothing but their names**: no colour, no
 roughness, no texture of theirs is ever read. Each surface's material name is

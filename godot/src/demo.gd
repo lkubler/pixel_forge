@@ -182,6 +182,8 @@ func _build(rig_name: String) -> void:
 		stage.post.push_uniforms()
 	if args.has("no-textures"):
 		mats.textures_enabled(false)
+	if args.has("no-emission"):
+		mats.emission_enabled(false)
 
 func _put(mesh: Mesh, pos: Vector3, material: String, outlined: bool = true) -> MeshInstance3D:
 	return stage.put(mesh, pos, material, outlined)
@@ -358,13 +360,33 @@ func _build_scene() -> void:
 	# scene so the showcase renders do not move, and so the feature has an off
 	# switch to be measured against.
 	if args.has("torch"):
+		var at := Vector3(-2.0, 1.4, 2.2)
+		# The LAMP and the LIGHT are two objects, which is the whole point --
+		# an emissive surface lights nothing but itself, so the thing you see
+		# glowing and the thing that illuminates the room are separate and have
+		# separate colours. A pixel artist picks those apart too.
+		var bulb := BoxMesh.new()
+		bulb.size = Vector3(0.35, 0.35, 0.35)
+		_put(bulb, at, "lamp")
 		var torch := PixelLight.new()
 		torch.ramp = String(args.get("torch", "accent"))
 		torch.omni_range = float(args.get("torch-range", 7.0))
 		torch.light_energy = float(args.get("torch-energy", 8.0))
-		torch.position = Vector3(-2.0, 1.4, 2.2)
+		torch.position = at
 		torch.shadow_enabled = true
 		stage.level.add_child(torch)
+
+	# A cone instead of a glow, for `./check.sh torch --spot`.
+	if args.has("spot"):
+		var sp := PixelSpotLight.new()
+		sp.ramp = String(args.get("spot", "accent"))
+		sp.position = Vector3(-2.0, 5.0, 2.2)
+		sp.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+		sp.spot_range = float(args.get("spot-range", 12.0))
+		sp.spot_angle = float(args.get("spot-angle", 25.0))
+		sp.light_energy = float(args.get("spot-energy", 12.0))
+		sp.shadow_enabled = true
+		stage.level.add_child(sp)
 
 	var torus := TorusMesh.new()
 	torus.inner_radius = 0.35

@@ -101,6 +101,11 @@ uniform float atmosphere_end = 0.8;
 uniform float atmosphere_strength = 0.5;
 uniform float depth_range = 64.0;
 
+uniform float dither_strength = 0.0;  // 0 turns ordered dithering off
+// Where the final image starts inside the padded viewport, so the dither
+// pattern lines up with the cropped frame. See pf_dither.
+uniform vec2 dither_offset = vec2(1.0, 1.0);
+
 // Where the outline pass gets its normals.
 //   0  the normal-roughness buffer. Forward+ only.
 //   1  rebuilt from depth, nearer neighbour per axis. The candidate for a
@@ -110,14 +115,9 @@ uniform float depth_range = 64.0;
 //   3  rebuilt from depth by plain forward differences. Doubles every
 //      outline, and is here so that stays reproducible rather than remembered.
 // `./check.sh normals` renders and diffs all of them.
-uniform float dither_strength = 0.0;  // 0 turns ordered dithering off
-// Where the final image starts inside the padded viewport, so the dither
-// pattern lines up with the cropped frame. See pf_dither.
-uniform vec2 dither_offset = vec2(1.0, 1.0);
-
 uniform int normals_source = 0;
 
-uniform int debug_mode = 0;  // 0 look, 1 edges, 2 depth, 3 normals, 4 mask, 5 lit
+uniform int debug_mode = 0;  // 0 look, 1 edges, 2 depth, 3 normals, 4 mask, 5 lit, 6 ramps
 uniform vec2 texel = vec2(0.003125, 0.0055555556);  // 1/320, 1/180 -- written out because a uniform default must be a literal, not an expression
 
 void vertex() {
@@ -209,9 +209,12 @@ vec3 view_normal(vec2 uv, mat4 inv_proj) {
 #endif
 }
 
-bool is_edge(vec2 uv, mat4 inv_proj) {
-	float d0 = view_depth(uv, inv_proj);
-	vec3 n0 = view_normal(uv, inv_proj);
+bool is_edge(vec2 uv, mat4 inv_proj, float d0, vec3 n0) {
+	// d0 and n0 are handed in rather than read here. fragment() needs both for
+	// the atmosphere, the background test and the lit rim, and a normal
+	// rebuilt from depth is five taps and five inverse-projection multiplies
+	// -- so recomputing them per caller meant paying for the centre pixel
+	// three times over to arrive at the same number.
 
 	// Scale the depth threshold by how square-on the surface faces the camera.
 	// A bare depth difference measures nothing: on a surface slanting away,
@@ -220,6 +223,8 @@ bool is_edge(vec2 uv, mat4 inv_proj) {
 	// speckle rather than an outline.
 	float slope = max(0.06, abs(n0.z));
 
+	float step_limit = depth_threshold / slope;
+
 	vec2 offs[2] = {vec2(texel.x, 0.0), vec2(0.0, texel.y)};
 	for (int i = 0; i < 2; i++) {
 		vec2 uv1 = uv + offs[i];
@@ -227,7 +232,7 @@ bool is_edge(vec2 uv, mat4 inv_proj) {
 		// Only the NEARER side of a step is marked, so a silhouette is one
 		// pixel thick. Marking both sides draws every outline double, which at
 		// this resolution is the difference between a drawing and a smudge.
-		if (abs(d0 - d1) > depth_threshold / slope && d0 < d1) {
+		if (abs(d0 - d1) > step_limit && d0 < d1) {
 			return true;
 		}
 		if (dot(n0, view_normal(uv1, inv_proj)) < normal_threshold) {
@@ -243,7 +248,22 @@ void fragment() {
 	// conversion and the palette match is done against numbers that look
 	// nothing like the colours anybody chose.
 	vec3 srgb = pf_screen_read(screen_tex, SCREEN_UV);
-	bool edge_found = outlines_enabled && is_edge(SCREEN_UV, INV_PROJECTION_MATRIX)
+
+	// The centre pixel's depth, normal and profile, read ONCE.
+	//
+	// Each of the three used to be fetched by every consumer that wanted it:
+	// the depth three times (is_edge, the atmosphere, the background test),
+	// the normal twice (is_edge and the lit rim) and the profile twice (the
+	// band range and the ramp span). Under normals_source 1 a single normal is
+	// five depth taps and five inverse-projection multiplies, so this was the
+	// most expensive arithmetic in the shader being repeated to arrive at a
+	// number already in hand.
+	float d_here = view_depth(SCREEN_UV, INV_PROJECTION_MATRIX);
+	vec3 n_here = view_normal(SCREEN_UV, INV_PROJECTION_MATRIX);
+	int pid = read_profile(SCREEN_UV);
+
+	bool edge_found = outlines_enabled
+		&& is_edge(SCREEN_UV, INV_PROJECTION_MATRIX, d_here, n_here)
 		&& (!mask_enabled || texture(mask_tex, SCREEN_UV).a > 0.5);
 
 	// An outline that knows about the light. Decided on the LIT frame, before
@@ -259,8 +279,7 @@ void fragment() {
 	}
 	bool rim_up = false;
 	if (edge && outline_lit_rim) {
-		rim_up = dot(normalize(view_normal(SCREEN_UV, INV_PROJECTION_MATRIX)),
-					 normalize(key_dir_view)) > 0.0;
+		rim_up = dot(normalize(n_here), normalize(key_dir_view)) > 0.0;
 	}
 
 	if (debug_mode == 1) {
@@ -270,20 +289,19 @@ void fragment() {
 		// find, which are two completely different bugs.
 		srgb = edge ? vec3(1.0) : (edge_found ? vec3(0.45) : vec3(0.0));
 	} else if (debug_mode == 2) {
-		srgb = vec3(fract(view_depth(SCREEN_UV, INV_PROJECTION_MATRIX)));
+		srgb = vec3(fract(d_here));
 	} else if (debug_mode == 3) {
 		// The one place the derivative variant can be evaluated: it is a
 		// property of this fragment's quad and cannot be asked about a
 		// neighbour, which is why it cannot drive is_edge.
 		vec3 n = normals_source == 2
 			? pf_normal_from_depth_deriv(pf_view_pos(depth_tex, SCREEN_UV, INV_PROJECTION_MATRIX))
-			: view_normal(SCREEN_UV, INV_PROJECTION_MATRIX);
+			: n_here;
 		srgb = n * 0.5 + 0.5;
 	} else if (debug_mode == 6) {
 		// Which ramp each pixel was snapped within. Black is "no ramp", and a
 		// surface showing black that should not is the first thing to check
 		// when a material refuses to shade the way its ramp says it should.
-		int pid = read_profile(SCREEN_UV);
 		srgb = pid < 0 ? vec3(0.0) : vec3(float(pid + 1) / float(max(1, profile_count)));
 	} else if (debug_mode == 4) {
 		srgb = vec3(texture(mask_tex, SCREEN_UV).a);
@@ -301,8 +319,8 @@ void fragment() {
 			// already been quantized just lifts whole flat regions onto a
 			// different palette entry at once, so the distance reads as a
 			// series of paper cutouts instead of as air.
-			float d = view_depth(SCREEN_UV, INV_PROJECTION_MATRIX) / depth_range;
-			float f = smoothstep(atmosphere_start, atmosphere_end, d) * atmosphere_strength;
+			float f = smoothstep(atmosphere_start, atmosphere_end,
+								 d_here / depth_range) * atmosphere_strength;
 			lab = mix(lab, atmosphere_lab, f);
 		}
 		// Before the bands, exactly as the reference does it: the dither
@@ -316,9 +334,8 @@ void fragment() {
 		// where its geometry lives, and an authored motif at L 0.76 was
 		// clamped into the top band and snapped back onto the board behind it.
 		vec2 band_range = posterize_range;
-		int early_pid = read_profile(SCREEN_UV);
-		if (early_pid >= 0) {
-			vec4 prof = texelFetch(profile_tex, ivec2(early_pid, 0), 0);
+		if (pid >= 0) {
+			vec4 prof = texelFetch(profile_tex, ivec2(pid, 0), 0);
 			if (prof.a > 0.0) {
 				band_range = vec2(prof.b, prof.a);
 			}
@@ -343,17 +360,18 @@ void fragment() {
 		// -- which is why darken_L had to be raised to 0.34, a workaround for
 		// not having ramps. With a ramp there is an INDEX to move, so an
 		// outline is one real step down it and cannot land on itself.
-		int pid = read_profile(SCREEN_UV);
 		bool on_ramp = false;
 		int idx = 0;
 		int start = 0;
 		int count = 0;
+		// Whether `idx` already holds the answer for this exact `lab`, so the
+		// off-ramp path can use it instead of searching the palette again.
+		bool idx_settled = false;
 
 		// The background is sky, and the sky has a ramp of its own. Nothing
 		// was drawn here, so there is no profile to read -- the depth buffer
 		// is the only thing that knows.
-		bool background = sky_ramp >= 0
-			&& view_depth(SCREEN_UV, INV_PROJECTION_MATRIX) >= depth_range * 0.99;
+		bool background = sky_ramp >= 0 && d_here >= depth_range * 0.99;
 
 		if (background) {
 			ivec2 sky = ramp_span(sky_ramp);
@@ -386,13 +404,32 @@ void fragment() {
 				}
 			}
 
-			float d_all;
-			int anywhere = nearest_in_span(lab, 0, palette_size, d_all);
-			// Stay on a ramp unless every ramp in the running is markedly
-			// worse than the palette at large -- the escape hatch for a
-			// surface whose colour has genuinely left the art direction.
-			on_ramp = (d_ramp - d_all) <= ramp_tolerance;
-			idx = on_ramp ? in_ramp : anywhere;
+			// The escape hatch -- "is every ramp in the running markedly worse
+			// than the palette at large" -- needs a search of the whole
+			// palette to answer, and that search used to run on EVERY ramped
+			// pixel. Which made the ramp feature cost more than it saved: its
+			// entire purpose is to avoid searching the palette, and it was
+			// doing that search anyway and then discarding the answer on the
+			// 99% of pixels that stayed on their ramp.
+			//
+			// It can be skipped outright, exactly, on the pixels that matter.
+			// A ramp is a SUBSET of the palette, so d_all <= d_ramp always and
+			// the difference can never be negative. If d_ramp is already
+			// within tolerance of zero then d_ramp - d_all <= d_ramp <= the
+			// tolerance whatever d_all turns out to be, so the surface stays
+			// on its ramp and nothing about the frame can change. That is most
+			// pixels: a surface whose colour has not left its own art
+			// direction sits close to its own ramp by construction.
+			if (d_ramp <= ramp_tolerance) {
+				on_ramp = true;
+				idx = in_ramp;
+			} else {
+				float d_all;
+				int anywhere = nearest_in_span(lab, 0, palette_size, d_all);
+				on_ramp = (d_ramp - d_all) <= ramp_tolerance;
+				idx = on_ramp ? in_ramp : anywhere;
+				idx_settled = !on_ramp;
+			}
 		}
 		if (on_ramp) {
 			// An outline is one real step along the ramp -- down into shadow,
@@ -404,6 +441,12 @@ void fragment() {
 			if (edge) {
 				idx = rim_up ? min(start + count - 1, idx + 1) : max(start, idx - 1);
 			}
+			srgb = texelFetch(palette_tex, ivec2(idx, 0), 0).rgb;
+		} else if (idx_settled && !edge) {
+			// The whole-palette search above already answered this, for this
+			// same lab. Only an outline moves the lightness afterwards and so
+			// forces a second search; without one there is nothing left to
+			// ask.
 			srgb = texelFetch(palette_tex, ivec2(idx, 0), 0).rgb;
 		} else {
 			if (edge) {

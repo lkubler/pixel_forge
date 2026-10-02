@@ -1,13 +1,25 @@
 # Handover — the state of pixel_forge, and what the next run of work is
 
-Written for the session that continues this one. **The sweep the last handover
-asked for has been run** — see "The sweep, done" below for what it decided and
-`VERIFY.md` for what it measured. What is left is art direction and one
-research problem, both listed under "The art direction still to do".
+Written for the session that continues this one.
 
-Read `README.md` for what the thing IS, `VERIFY.md` for what has actually been
-run, and `docs/modelling.md` before making any art for it. This file is only
-about what to do next and what not to re-decide.
+**Start here: build a level by hand in Blender.** Everything else waits on it,
+and the reason is in the Decisions section — `grove` and `mare` are generated
+from a noise function, and every threshold in the look file was tuned against
+them, so the art direction has been set by scenes nobody would build. The first
+hand-authored level is what the numbers get re-judged against. Nothing blocks
+it: `PixelLevel` loads a level as an ordinary `.tscn` and `./check.sh level`
+round-trips one byte-exactly.
+
+**Then recalibrate**, against that level and in motion — the list of what to
+re-judge is under "The numbers, and what they were judged against" below.
+
+The sweep the previous handover asked for is done, and so is a round of
+features. `VERIFY.md` has the measurements. Read `README.md` for what the thing
+IS and `docs/modelling.md` before making any art for it — including the asset
+pack recipe, which is four lines of JSON and the difference between a KayKit
+character arriving as a two-colour blob and arriving whole.
+
+This file is only about what to do next and what not to re-decide.
 
 ---
 
@@ -24,6 +36,15 @@ PixelStage. What it does not give you, by design: collision and physics (it is
 a renderer), UI (a per-project decision, below), and a palette — a new game
 wants its own ramps via `tools/ramp.py` rather than the showcase's.
 
+Since that was first written it has also had a production sweep and a round of
+features. The sweep found that the benchmark had been reporting impossible
+numbers, that a colour-space answer measured and written down in four files was
+never wired into the code, and that four `assert()` calls were doing data
+validation in an addon — which a release export deletes. The features added
+lights that can change a colour rather than only brighten it, contact shading,
+palette cycling, discrete highlights and emissive surfaces. All of it is in
+`VERIFY.md` with its measurements.
+
 - the look — palette ramps, hue rotation, banding, dithering, atmosphere — in
   one file per game, read by the shader, the reference implementation and the
   checker
@@ -39,6 +60,10 @@ wants its own ramps via `tools/ramp.py` rather than the showcase's.
 - a pixel-snapped orthographic camera with the sub-pixel remainder applied to
   the blit, so motion is crisp AND smooth
 - a stepped animation clock, 12fps, which is what makes motion read as drawn
+- lights that name a ramp, so a torch warms the stone it falls on instead of
+  only brightening it; point and spot, plus emissive surfaces
+- contact shading, discrete highlights and palette cycling — all of which move
+  a palette INDEX rather than a colour, which is why they compose
 - depth-aware water that quantizes itself
 - two showcase scenes sharing every line of code and differing only in data
 
@@ -301,6 +326,50 @@ them tried:
 
 This is an art decision before it is a code one, and it wants a real character
 to judge against rather than the test walker.
+
+## The numbers, and what they were judged against
+
+Every one of these is in a look file precisely so it is cheap to re-choose, and
+not one has been seen in motion or on art nobody here generated. They are
+listed together because they share a flaw: **all of them were chosen from
+stills of a procedurally generated scene**, which is the thing the Decisions
+section now says must not set art direction.
+
+| | | |
+|---|---|---|
+| `outline.skip_contrast` | 0.40 | swept on grove, chosen from one still |
+| `quantize.ramp_tolerance` | 0.005 | same |
+| `contact.radius_px` | 2.0 | chosen from one still of the demo scene |
+| `contact.range` | 1.5 | same |
+| `contact.bias` | 0.02 | same |
+| `contact.threshold` / `threshold2` | 0.30 / 0.70 | same |
+| `contact.darken_L` | 0.10 | same, and only reached by materials with no ramp |
+| `lamp.specular` / `specular_tight` | 0.6 / 40 | same, on one sphere |
+| `light.rim.energy` / angles | 1.1, -8°, 168° | never judged at all — the block was unread until this session, and its azimuth faces away from a side-on camera |
+
+The specific thing no still can answer, unchanged from the last handover: a rim
+that depends on the dot product of a normal and the key light will POP as an
+object turns, and nothing has been looked at with anything rotating. Contact
+shading has the same exposure — an occlusion test is a per-frame decision, and a
+contact that appears and disappears between two steps of a 12fps clock will
+read as flicker rather than as shade. Turn something.
+
+## Scaffolding worth having before the level, none of it built
+
+Offered and declined in favour of stopping; written down so it is not
+rediscovered.
+
+- **A material entry per asset pack atlas.** The Knight recipe in
+  `docs/modelling.md` generalised to the Restaurant and Space Base kits — one
+  entry each. Without them anything built from those kits arrives grey, and the
+  hour that costs is spent on confusion rather than on the level.
+- **One command to render an exported level.** `--asset` loads a glTF but does
+  not go through `PixelLevel`, so there is no single "show me my .blend through
+  the look". `./check.sh level <file>` is the obvious shape.
+- **The Space Base kit is the natural lighting testbed** when one is wanted:
+  modular walls and floors, a dark interior, and `lights.gltf` — which is the
+  only lamp-like asset in any of the three packs, and is a sci-fi light panel
+  rather than a lantern. Worth knowing before planning a cosy torchlit scene.
 
 ## The art direction still to do
 

@@ -123,12 +123,27 @@ func apply_materials(node: Node) -> Dictionary:
 
 static func load_rig(name: String) -> Dictionary:
 	## The project's rig if it has one, the addon's otherwise.
+	##
+	## `assert` before, which a release export strips -- see Look.read_json. A
+	## missing rig then returned null and crashed on the first `rig["frame_px"]`
+	## in build(), which is the engine reporting a null index rather than the
+	## addon naming the rig it could not find.
 	var path := RIG_DIR + name + ".json"
 	if not FileAccess.file_exists(path):
 		path = RIG_FALLBACK + name + ".json"
-	var text := FileAccess.get_file_as_string(path)
-	assert(text != "", "no rig '%s' at %s" % [name, path])
-	return JSON.parse_string(text)
+	var rig := Look.read_json(path, "camera rig '%s'" % name)
+	if not rig.has("frame_px"):
+		push_error("[pixel_forge] rig '%s' has no frame_px; falling back to side_on."
+			% name)
+		if name != "side_on":
+			return load_rig("side_on")
+		# Even the addon's own side_on is gone. A 320x180 frame at 16 degrees
+		# is the default this pipeline was built around, so hardcoding it here
+		# keeps a project that lost its data files renderable enough to read
+		# the error above.
+		return {"frame_px": [320, 180], "elevation_deg": 16.0, "azimuth_deg": 0.0,
+				"distance": 12.0, "depth_far": 64.0}
+	return rig
 
 static func ensure_clock(look: Look) -> PixelClock:
 	## One clock per game, reachable from anywhere through PixelClock.now().
@@ -330,8 +345,11 @@ func _place(window: Vector2i) -> void:
 
 func _process(_delta: float) -> void:
 	if display:
-		_follow_window(get_window().size)
-		_place(get_window().size)
+		# One call, not two. get_window() walks up to the viewport and back
+		# every time it is asked, and this ran on every frame of every scene.
+		var window := get_window().size
+		_follow_window(window)
+		_place(window)
 
 func _follow_window(window: Vector2i) -> void:
 	## Recompute the zoom when the window changes size.

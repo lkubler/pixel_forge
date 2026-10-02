@@ -60,13 +60,20 @@ static func check_settings() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for setting in REQUIRED:
 		var spec: Dictionary = REQUIRED[setting]
-		var have = ProjectSettings.get_setting(setting, null)
-		# A setting left at its engine default is absent from project.godot and
-		# reads back as null. That is not "correct by default" -- the defaults
-		# are what this list exists to disagree with -- but it is also not
-		# something to warn about when the default already matches.
-		if have == null:
-			continue
+		# get_setting returns the ENGINE DEFAULT for a built-in setting that is
+		# absent from project.godot -- never null. Probed on 4.7.2 in a project
+		# with no [rendering] block at all: every one of these seven came back
+		# with a real value.
+		#
+		# There used to be an `if have == null: continue` here, with a comment
+		# saying an absent setting reads back as null and should be skipped
+		# because the default already matches. Both halves were wrong. The
+		# branch could not fire, and if it ever had it would have hidden the
+		# one setting on this list whose engine default is NOT what the look
+		# needs: default_texture_filter ships as 1, linear, and wants 0. So the
+		# check was right by accident, resting on a comment that invited
+		# somebody to make it wrong on purpose.
+		var have = ProjectSettings.get_setting(setting)
 		if have != spec["want"]:
 			out.append({
 				"setting": setting,

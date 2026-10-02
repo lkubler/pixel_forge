@@ -39,13 +39,58 @@ var source: String
 
 func _init(path: String = "") -> void:
 	source = path if path != "" else resolve(PATH)
-	var text := FileAccess.get_file_as_string(source)
-	assert(text != "", "no look at %s" % source)
-	data = JSON.parse_string(text)
+	data = read_json(source, "look")
+	if not data.has("quantize") or not data["quantize"].has("palette_colors"):
+		# Carry on with a one-entry palette rather than letting a null index
+		# crash four frames later inside the engine. The game renders a solid
+		# colour, which is unmissable and points at the message above it.
+		push_error("[pixel_forge] the look at %s has no quantize.palette_colors."
+			% source)
+		data = {"quantize": {"palette_colors": ["#ff00ff"]},
+				"authoring": {"tile_px": 32, "pixels_per_unit": 32.0},
+				"outline": {}, "light": {}}
 	palette = _build_palette(data["quantize"]["palette_colors"])
 	palette_oklab = _build_palette_oklab(data["quantize"]["palette_colors"])
 	palette_size = palette.get_width()
 	_build_ramps(data["quantize"].get("palette_ramps", []))
+
+static func read_json(path: String, what: String) -> Dictionary:
+	## Read a JSON data file, and say so properly when it is not there.
+	##
+	## This used to be `assert(text != "")`, in four places, and that is the one
+	## thing it must not be: Godot STRIPS assert() from a release export. So
+	## every one of them held in the editor and in every check in this repo --
+	## all of which run a debug build -- and vanished in the only build a
+	## player ever sees. A missing look file then returned null from
+	## JSON.parse_string, and the first `data["quantize"]` after it crashed on
+	## a null index, in the engine, with no mention of the file that was
+	## actually absent. An addon's data files are exactly what goes missing
+	## when somebody installs it, so this is the failure most likely to be met
+	## by the one person who cannot read the source to work out what happened.
+	##
+	## push_error survives the export, prints the path and the fix, and is
+	## visible in the editor's Errors panel and in a shipped build's log.
+	var text := FileAccess.get_file_as_string(path)
+	if text == "":
+		push_error("[pixel_forge] no %s at %s -- the file is missing or unreadable. %s"
+			% [what, path, "Run ./check.sh sync, or let the addon's default be used by leaving the path empty."])
+		return {}
+	var parsed = JSON.parse_string(text)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		push_error("[pixel_forge] the %s at %s is not valid JSON (line %d: %s)"
+			% [what, path, _json_error_line(text), _json_error(text)])
+		return {}
+	return parsed
+
+static func _json_error(text: String) -> String:
+	var j := JSON.new()
+	j.parse(text)
+	return j.get_error_message()
+
+static func _json_error_line(text: String) -> int:
+	var j := JSON.new()
+	j.parse(text)
+	return j.get_error_line()
 
 static func resolve(path: String) -> String:
 	## The project's file if it has one, the addon's otherwise. Checked with
@@ -56,6 +101,11 @@ static func resolve(path: String) -> String:
 func _build_ramps(defs: Array) -> void:
 	ramp_count = defs.size()
 	_ramp_index.clear()
+	# Both cleared BEFORE the early return. _ramp_spans used to be cleared
+	# after it, so a look with no ramps kept whatever spans were last built --
+	# harmless today because this is only called from _init, and a trap for
+	# whoever makes it callable twice.
+	_ramp_spans.clear()
 	if ramp_count == 0:
 		return
 	# One texel per ramp, start and count as plain bytes. Both fit easily: a
@@ -64,7 +114,6 @@ func _build_ramps(defs: Array) -> void:
 	# way through the normal buffer, so the palette would be the smaller
 	# problem.
 	var img := Image.create(ramp_count, 1, false, Image.FORMAT_RGBA8)
-	_ramp_spans.clear()
 	for i in ramp_count:
 		var d: Dictionary = defs[i]
 		_ramp_index[String(d["name"])] = i

@@ -196,10 +196,9 @@ def export(path):
     chair with slots called `wood` and `cloth` instead of splitting it into two
     objects.
 
-    The `thing__material` object-name convention still works and is what the
-    scenes in this repo use. The two coexist: a surface name wins, an object
-    name is the fallback, and the nearest library material by colour is the
-    last resort for art that arrives with names no library has.
+    A surface resolves two ways and no more: its material's NAME, then the
+    nearest library material by colour, which is the fallback for art that
+    arrives with names no library has.
     """
     bpy.ops.export_scene.gltf(
         filepath=path, export_format="GLB",

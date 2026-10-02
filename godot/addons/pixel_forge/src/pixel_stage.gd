@@ -118,8 +118,7 @@ func apply_materials(node: Node) -> Dictionary:
 	## A PixelMesh says which material it wants and is honoured as-is.
 	## Everything else -- a glTF somebody dropped in, a primitive built in code
 	## -- is resolved per SURFACE: the surface material's own name, then the
-	## `thing__material` object-name convention, then the nearest library
-	## material by colour.
+	## nearest library material by colour.
 	return mats.apply_to(node)
 
 static func load_rig(name: String) -> Dictionary:

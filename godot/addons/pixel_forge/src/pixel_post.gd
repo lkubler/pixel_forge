@@ -225,6 +225,7 @@ func push_uniforms() -> void:
 	_mat.set_shader_parameter("outline_lit_rim", bool(o.get("lit_rim", false)))
 	_mat.set_shader_parameter("outline_skip_contrast", float(o.get("skip_contrast", 0.0)))
 	_mat.set_shader_parameter("texel", Vector2(1.0 / vp.x, 1.0 / vp.y))
+	_push_bold(o.get("bold", {}))
 
 	# Which ramp cycles. The offset itself is pushed every frame from _process,
 	# because it comes from the clock.
@@ -407,6 +408,37 @@ func set_palette_size(n: int) -> void:
 	## For the bench only: shrink the search without changing the palette, to
 	## measure what each extra entry in the loop actually costs.
 	_mat.set_shader_parameter("palette_size", n)
+
+func _push_bold(b: Dictionary) -> void:
+	## The bold border: a constant ring around objects flagged with set_bold(),
+	## for whatever the player can interact with. Opt-in from the look --
+	## `outline.bold.px` absent or 0 leaves the shader's loop switched off, so a
+	## look that never asked for it pays nothing.
+	##
+	## The colour is the darkest entry of the named ramp (default "ink"), which
+	## keeps it a palette colour; with no such ramp, the darkest entry of the
+	## whole palette.
+	var px := int(b.get("px", 0))
+	var id := _look.ramp_id(String(b.get("ramp", "ink")))
+	var c: Color
+	if id >= 0:
+		c = _look.palette_entry(_look.ramp_span(id).x)
+	else:
+		c = Color.WHITE
+		for i in _look.palette_size:
+			var e := _look.palette_entry(i)
+			if e.get_luminance() < c.get_luminance():
+				c = e
+	_mat.set_shader_parameter("bold_px", px if has_normal_buffer() else 0)
+	_mat.set_shader_parameter("bold_color", Vector3(c.r, c.g, c.b))
+	_mat.set_shader_parameter("bold_depth_tol", float(b.get("depth_tolerance", 0.6)))
+
+static func set_bold(node: GeometryInstance3D, on: bool) -> void:
+	## Give one object the bold border (outline.bold in the look). Per INSTANCE:
+	## the flag is an instance uniform of pixel_surface, written into the
+	## normal buffer beside the material id, so it costs no material of its own
+	## and no extra render. Forward+ only -- see docs/web-export.md.
+	node.set_instance_shader_parameter("pf_bold", 1.0 if on else 0.0)
 
 static func set_outlined(node: GeometryInstance3D, on: bool) -> void:
 	## Per-asset outline control, which is the whole reason for the mask pass.

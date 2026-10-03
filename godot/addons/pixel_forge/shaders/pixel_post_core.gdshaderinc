@@ -114,6 +114,12 @@ uniform bool outline_lit_rim = false;
 // a dark tree is drawing a line that was already there, and at this resolution
 // it reads as a thickened silhouette rather than as definition. 0 never skips.
 uniform float outline_skip_contrast = 0.0;
+// The bold border, for objects flagged with PixelPost.set_bold: a constant
+// ring, bold_px wide, in bold_color -- a palette entry, so nothing to snap.
+// 0 turns it off. See is_bold_border.
+uniform int bold_px = 0;
+uniform vec3 bold_color = vec3(0.0);
+uniform float bold_depth_tol = 0.6;
 uniform float hue_shift = 0.0;
 uniform float shadow_hue_rad = 4.85;
 uniform float light_hue_rad = 1.43;
@@ -229,7 +235,8 @@ int read_profile(vec2 uv) {
 		return -1;
 	}
 #ifdef PF_NORMAL_BUFFER
-	int id = int(round(texture(normal_tex, uv).w * 32.0)) - 1;
+	// Low five bits of a 1/64 step; the sixth is the bold flag, see read_bold.
+	int id = (int(round(texture(normal_tex, uv).w * 64.0)) & 31) - 1;
 	return (id >= 0 && id < profile_count) ? id : -1;
 #else
 	// No normal buffer means no roughness channel to have smuggled it through.
@@ -238,6 +245,46 @@ int read_profile(vec2 uv) {
 	// docs/web-export.md.
 	return -1;
 #endif
+}
+
+bool read_bold(vec2 uv) {
+	// Whether the surface VISIBLE at uv belongs to an object flagged bold. Read
+	// from the frame's own buffer rather than a mask pass, so a plant behind
+	// the bench is not bold where the bench covers it -- and the border can
+	// never be drawn onto something standing in front of it.
+#ifdef PF_NORMAL_BUFFER
+	return int(round(texture(normal_tex, uv).w * 64.0)) >= 32;
+#else
+	return false;
+#endif
+}
+
+bool is_bold_border(vec2 uv, mat4 inv_proj, float d0) {
+	// A ring bold_px wide OUTSIDE a bold object's visible silhouette, in one
+	// constant colour. Outside rather than on it, so the object keeps every
+	// pixel of its own shading and the light-aware outline inside it.
+	//
+	// The depth test is what stops a ring being painted onto something in
+	// front: a neighbour that is bold only counts if this pixel is not nearer
+	// than it by more than bold_depth_tol. The floor just in front of a pot
+	// is a hair nearer and still gets the ring, so the object stays enclosed;
+	// a bench a metre in front does not.
+	if (read_bold(uv)) {
+		return false;
+	}
+	int r = bold_px;
+	for (int y = -r; y <= r; y++) {
+		for (int x = -r; x <= r; x++) {
+			if ((x == 0 && y == 0) || x * x + y * y > r * r + r) {
+				continue;
+			}
+			vec2 q = uv + vec2(float(x), float(y)) * texel;
+			if (read_bold(q) && d0 > view_depth(q, inv_proj) - bold_depth_tol) {
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 ivec2 ramp_span(int id) {
@@ -706,6 +753,13 @@ void fragment() {
 			srgb = texelFetch(palette_tex,
 				ivec2(cycled(nearest_in_span(lab, 0, palette_size, d_any)), 0), 0).rgb;
 		}
+	}
+
+	// Last, over everything: the border is a decision about what the player
+	// can touch, not about light, so nothing in the look gets a say in it.
+	if (outlines_enabled && bold_px > 0 && (debug_mode == 0 || debug_mode == 1)
+			&& is_bold_border(SCREEN_UV, INV_PROJECTION_MATRIX, d_here)) {
+		srgb = debug_mode == 1 ? vec3(1.0, 0.0, 1.0) : bold_color;
 	}
 
 	ALBEDO = pf_screen_write(srgb);

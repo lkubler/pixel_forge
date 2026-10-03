@@ -50,6 +50,15 @@ colour it started from. Palettes built by `tools/ramp.py` carry their ramp
 spans already; a median-cut palette has none and everything falls back to
 searching the whole thing.
 
+**A bold border** marks what the player can interact with: a constant ring in
+one dark palette colour, outside the object's visible silhouette, with no say
+from the light. `PixelPost.set_bold(mesh, true)` per object, and the look turns
+it on with `"outline": {"bold": {"px": 1, "ramp": "ink"}}` (absent, the loop is
+off and costs nothing). The flag is an instance uniform written into the normal
+buffer next to the material id, so it needs no material of its own, no extra
+render, and is never drawn onto something standing in front of the object.
+Forward+ only; `./check.sh debug edges` shows it in magenta.
+
 **Levels** are ordinary Godot scenes. `PixelStage` keeps your geometry under
 its own `level` node, separate from the camera and lights, and `PixelLevel`
 saves and loads that node as a `.tscn` you can open and arrange in the editor.

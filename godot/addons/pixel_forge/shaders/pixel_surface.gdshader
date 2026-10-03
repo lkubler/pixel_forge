@@ -37,6 +37,16 @@ uniform float seed = 0.0;
 // within, and the lightness range its bands are spent across. -1 for both
 // from the look.
 uniform int profile_id = -1;
+// Per OBJECT, not per material: whether this instance gets the bold ink
+// border (outline.bold in the look). Set with PixelPost.set_bold(). An instance
+// uniform, so a hundred plants share one material and still differ here.
+// Compatibility has no normal buffer to carry it, so it is not declared there.
+#if CURRENT_RENDERER != RENDERER_COMPATIBILITY
+instance uniform float pf_bold = 0.0;
+#define PF_BOLD pf_bold
+#else
+#define PF_BOLD 0.0
+#endif
 
 // An authored texture, for art that arrives with its colour in an atlas.
 //
@@ -177,10 +187,12 @@ void fragment() {
 	// that mask already costs 0.8 ms -- paying it twice for a number that fits
 	// in a channel nobody was using would be hard to justify.
 	//
-	// Encoded in steps of 1/32 rather than 1/255. The buffer is 8-bit, and a
+	// Encoded in steps of 1/64 rather than 1/255. The buffer is 8-bit, and a
 	// value that has to survive a round trip through it wants more room than
-	// one least-significant bit: 31 ramps is far more than any palette here
-	// has, and the decode can round rather than hope.
-	ROUGHNESS = float(profile_id + 1) / 32.0;
+	// one least-significant bit: four codes a step still lets the decode round
+	// rather than hope. The low 32 steps are the profile -- 31 ramps is far more
+	// than any palette here has -- and the top half is the bold-border flag,
+	// which rides along for free for the same reason the id does.
+	ROUGHNESS = (float(profile_id + 1) + (PF_BOLD > 0.5 ? 32.0 : 0.0)) / 64.0;
 	METALLIC = 0.0;
 }

@@ -13,6 +13,7 @@ const FALLBACK := "res://addons/pixel_forge/defaults/materials.json"
 const SHADERS := {
 	"surface": "res://addons/pixel_forge/shaders/pixel_surface.gdshader",
 	"water": "res://addons/pixel_forge/shaders/pixel_water.gdshader",
+	"glass": "res://addons/pixel_forge/shaders/pixel_glass.gdshader",
 }
 
 var _defs: Dictionary
@@ -104,6 +105,10 @@ func get_material(name: String) -> ShaderMaterial:
 	m.shader = load(SHADERS[kind])
 	if kind == "water":
 		_build_water(m, d)
+		_cache[name] = m
+		return m
+	if kind == "glass":
+		_build_glass(m, d)
 		_animated.append(m)
 		_cache[name] = m
 		return m
@@ -155,6 +160,17 @@ func get_material(name: String) -> ShaderMaterial:
 	_cache[name] = m
 	return m
 
+func _build_glass(m: ShaderMaterial, d: Dictionary) -> void:
+	## A pane. The SIMPLE transparent case, and the one most games actually
+	## need -- a window, a bottle, a display case. See pixel_glass.gdshader.
+	m.set_shader_parameter("tint", Look.color_of(String(d.get("tint", "#6a9fb7"))))
+	m.set_shader_parameter("sheen", Look.color_of(String(d.get("sheen", "#cce6ea"))))
+	for key in ["coverage", "sheen_strength"]:
+		if d.has(key):
+			m.set_shader_parameter(key, float(d[key]))
+	_transparent_common(m, d, "glass_ramp")
+
+
 func _build_water(m: ShaderMaterial, d: Dictionary) -> void:
 	for key in ["shallow", "deep", "foam"]:
 		m.set_shader_parameter(key, Look.color_of(String(d.get(key, "#808080"))))
@@ -163,9 +179,17 @@ func _build_water(m: ShaderMaterial, d: Dictionary) -> void:
 		if d.has(key):
 			m.set_shader_parameter(key, float(d[key]))
 	m.set_shader_parameter("texels_per_unit", _tpu)
+	_transparent_common(m, d, "water_ramp")
 
-	# The water carries its own copy of the palette, because it has to do its
-	# own snapping -- the post pass cannot reach a transparent surface.
+
+func _transparent_common(m: ShaderMaterial, d: Dictionary, ramp_uniform: String) -> void:
+	## WHAT EVERY TRANSPARENT MATERIAL NEEDS, in one place.
+	##
+	## A transparent surface quantizes itself -- the post pass is drawn before
+	## it and can never reach it -- so it carries its own copy of the palette,
+	## the posterize settings and both colour-space flags. Those five were
+	## written out twice the moment there were two transparent shaders, which
+	## is exactly how the two halves of a rule drift apart.
 	var q: Dictionary = _look.quantize()
 	# The same renderer question the post pass asks. Every transparent
 	# surface has to agree about this or it snaps against a shifted frame.
@@ -178,15 +202,16 @@ func _build_water(m: ShaderMaterial, d: Dictionary) -> void:
 	var pr: Array = q.get("posterize_range", [0.0, 1.0])
 	m.set_shader_parameter("posterize_range", Vector2(float(pr[0]), float(pr[1])))
 
-	# Water can name a ramp like anything else. It cannot reach the profile
-	# table -- the id travels through the normal buffer and a transparent
-	# surface never writes one -- so its span is handed over directly.
+	# A transparent surface can name a ramp like anything else. It cannot reach
+	# the profile table -- the id travels through the normal buffer and a
+	# transparent surface never writes one -- so its span is handed over
+	# directly.
 	var wramp := String(d.get("ramp", ""))
 	var wid := _look.ramp_id(wramp) if wramp != "" else -1
 	var wspan := _look.ramp_span(wid) if wid >= 0 else Vector2i.ZERO
 	if wramp != "" and wid < 0:
-		push_warning("water material names ramp '%s', which the palette lacks" % wramp)
-	m.set_shader_parameter("water_ramp", wspan)
+		push_warning("transparent material names ramp '%s', which the palette lacks" % wramp)
+	m.set_shader_parameter(ramp_uniform, wspan)
 
 func _oklab_table() -> Dictionary:
 	## Every library albedo in Oklab, converted once.

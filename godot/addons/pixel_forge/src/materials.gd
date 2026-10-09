@@ -50,6 +50,23 @@ var _tpu: float
 
 var _look: Look
 
+const DEFAULT_STEPS := 32
+const MAX_STEPS := 64
+var _steps := DEFAULT_STEPS
+var _aliases: Dictionary = {}
+
+## The library material a slot name means: itself, what it's an alias of, or
+## "" if neither.
+func resolve(name: String) -> String:
+	if _defs.has(name):
+		return name
+	var a := String(_aliases.get(name, ""))
+	return a if _defs.has(a) else ""
+
+## The steps the material id is written in (the library's `max_materials`).
+func steps() -> int:
+	return _steps
+
 func _init(look: Look) -> void:
 	_look = look
 	_tpu = look.pixels_per_unit()
@@ -61,6 +78,24 @@ func _init(look: Look) -> void:
 	if _defs.is_empty():
 		push_error("[pixel_forge] the material library at %s has no 'materials' block."
 			% library_path())
+	# How many materials a project may have is the project's call: the id
+	# rides the 8-bit roughness channel as one of `max_materials` codes (0 is
+	# "none", so N holds N - 1), and the bold flag doubles that. 32 by
+	# default, four levels a code; 64 leaves two, still twice the round trip's
+	# error. Above that the margin is gone, so it's capped.
+	_steps = clampi(int(parsed.get("max_materials", DEFAULT_STEPS)), 8, MAX_STEPS)
+	# Slot names that mean an existing material: {"boot": "leather"}. A model
+	# can name its parts for what they are without each name costing a
+	# material -- and without falling through to the nearest colour, which
+	# knows nothing of patterns or ramps and dressed boots as loose rock.
+	_aliases = parsed.get("aliases", {})
+	for k in _aliases:
+		if not String(k).begins_with("_") and not _defs.has(String(_aliases[k])):
+			push_warning("[pixel_forge] alias '%s' names '%s', which the library does not have" % [k, _aliases[k]])
+	if _defs.size() > _steps - 1:
+		push_warning(("[pixel_forge] %d materials in %s, but max_materials %d holds %d (code 0 " +
+			"means 'none'): raise max_materials, or the last ones read as bold or as nothing.")
+			% [_defs.size(), library_path(), _steps, _steps - 1])
 	_build_profiles()
 
 static func library_path() -> String:
@@ -134,6 +169,7 @@ func get_material(name: String) -> ShaderMaterial:
 		push_warning("material '%s' names ramp '%s', which the palette does not have"
 			% [name, ramp])
 	m.set_shader_parameter("profile_id", profile_id(name))
+	m.set_shader_parameter("profile_steps", float(_steps))
 
 	# An authored texture, for art whose colour lives in an atlas rather than
 	# in a material name.
@@ -323,8 +359,9 @@ func library_name_for(surface: Material) -> String:
 	##
 	## Three answers, tried in order, and the order is the whole design:
 	##
-	##   1. the surface material's NAME. Model a chair as one object with slots
-	##      called `wood` and `cloth` and it just works.
+	##   1. the surface material's NAME, or what the library's `aliases` say it
+	##      means. Model a chair as one object with slots called `wood` and
+	##      `cloth` and it just works.
 	##   2. the nearest library material by COLOUR. For art that arrives with
 	##      names no library has -- every asset pack ever -- "some kind of
 	##      brown" is enough to land on the project's brown.
@@ -341,8 +378,8 @@ func library_name_for(surface: Material) -> String:
 	## somebody renames in an editor and Godot mangles it on duplicate, and
 	## reading it here meant this repo's own assets took a path no imported
 	## asset ever would.
-	if surface and _defs.has(surface.resource_name):
-		return String(surface.resource_name)
+	if surface and resolve(surface.resource_name) != "":
+		return resolve(surface.resource_name)
 	if surface is StandardMaterial3D:
 		return nearest_by_colour((surface as StandardMaterial3D).albedo_color)
 	return ""
@@ -397,7 +434,7 @@ func _apply_to(node: Node, stats: Dictionary) -> void:
 				continue
 			mi.set_surface_override_material(i, get_material(want))
 			stats["surfaces"] += 1
-			if surface and _defs.has(surface.resource_name):
+			if surface and resolve(surface.resource_name) != "":
 				stats["by_name"] += 1
 			else:
 				stats["by_colour"] += 1

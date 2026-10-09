@@ -47,6 +47,9 @@ instance uniform float pf_bold = 0.0;
 #else
 #define PF_BOLD 0.0
 #endif
+// How many materials the id has room for (the library's max_materials,
+// Materials.steps()); the channel is cut into twice that, for the bold flag.
+uniform float profile_steps = 32.0;
 
 // An authored texture, for art that arrives with its colour in an atlas.
 //
@@ -187,12 +190,15 @@ void fragment() {
 	// that mask already costs 0.8 ms -- paying it twice for a number that fits
 	// in a channel nobody was using would be hard to justify.
 	//
-	// Encoded in steps of 1/64 rather than 1/255. The buffer is 8-bit, and a
-	// value that has to survive a round trip through it wants more room than
-	// one least-significant bit: four codes a step still lets the decode round
-	// rather than hope. The low 32 steps are the profile -- 31 ramps is far more
-	// than any palette here has -- and the top half is the bold-border flag,
-	// which rides along for free for the same reason the id does.
-	ROUGHNESS = (float(profile_id + 1) + (PF_BOLD > 0.5 ? 32.0 : 0.0)) / 64.0;
+	// Encoded in steps of 1/(2 * profile_steps) rather than 1/255. The buffer
+	// is 8-bit, and a value that has to survive a round trip through it wants
+	// more room than one least-significant bit so the decode can round rather
+	// than hope. The low profile_steps codes are the profile (the project's
+	// `max_materials`; the code 0 means none), the top half is the
+	// bold-border flag, which rides along for free for the same reason the id
+	// does. At 32 materials that is 64 codes, four levels each; at 64 it is
+	// 128 codes, two levels each, and an 8-bit round trip still lands within a
+	// quarter of a code -- half would misread. That is why 64 is the cap.
+	ROUGHNESS = (float(profile_id + 1) + (PF_BOLD > 0.5 ? profile_steps : 0.0)) / (2.0 * profile_steps);
 	METALLIC = 0.0;
 }

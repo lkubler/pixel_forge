@@ -279,6 +279,30 @@ mesh.
 
 ---
 
+## How many materials, and names that mean one you have
+
+Two more fields, at the top of `look/materials.json` rather than per material.
+
+- **`max_materials`** (32 by default) is how many materials the project can
+  have. Each surface's material rides to the post pass as a code in the
+  8-bit roughness channel, one of that many (0 means none, so 32 holds 31),
+  and the bold-border flag doubles the count. Raise it per project when the
+  art needs it: at 64 that's 128 codes of two levels each, and an 8-bit round
+  trip still lands within a quarter of a code (half would misread). The addon
+  caps it at 64 and warns when the library outgrows it.
+- **`aliases`** map a slot name to a material the library already has:
+  `"boot": "leather"`. A model can name its parts for what they are without
+  every name costing a material, and without falling through to the nearest
+  colour, which knows nothing of patterns or ramps (boots that land on "loose
+  rock" get its gravel and its ramp).
+
+**More materials is not more look.** Every material is another colour family,
+pattern and ramp choice on screen, and a frame reads as one place because
+there are few of them. So a new material wants a reason the ones you have
+can't give: a surface that behaves differently in light (glows, glints, has a
+pattern none has), not just a slightly different hue. A hue is an alias. A
+different world is a different palette, swapped in whole, not added to.
+
 ## Lights are art direction too
 
 A light in this pipeline can name a **ramp**, and it changes what a light is

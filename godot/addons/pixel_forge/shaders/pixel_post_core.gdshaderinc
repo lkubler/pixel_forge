@@ -211,6 +211,9 @@ uniform float ao_threshold = 0.30;  // fraction of taps occluded before 1 step
 uniform float ao_threshold2 = 0.70; // ...and before 2
 uniform float ao_darken = 0.10;     // Oklab L step, for surfaces with no ramp
 
+// The steps material ids are written in (Materials.steps()); must match the
+// surface shader's.
+uniform float profile_steps = 32.0;
 uniform int debug_mode = 0;  // 0 look, 1 edges, 2 depth, 3 normals, 4 mask, 5 lit, 6 ramps, 7 contact, 8 highlight
 uniform vec2 texel = vec2(0.003125, 0.0055555556);  // 1/320, 1/180 -- written out because a uniform default must be a literal, not an expression
 
@@ -228,15 +231,17 @@ float view_depth(vec2 uv, mat4 inv_proj) {
 
 int read_profile(vec2 uv) {
 	// Decoded from the roughness channel the surface shader wrote. Rounding
-	// rather than truncating is the point of encoding in steps of 1/32: an
+	// rather than truncating is the point of encoding in coarse steps: an
 	// 8-bit round trip moves the value a little, and a truncate would drop a
 	// ramp to its neighbour on exactly the pixels where it mattered.
 	if (profile_count <= 0) {
 		return -1;
 	}
 #ifdef PF_NORMAL_BUFFER
-	// Low five bits of a 1/64 step; the sixth is the bold flag, see read_bold.
-	int id = (int(round(texture(normal_tex, uv).w * 64.0)) & 31) - 1;
+	// The low half of the 2 * profile_steps codes; the high half is the bold
+	// flag, see read_bold.
+	int n = int(profile_steps);
+	int id = (int(round(texture(normal_tex, uv).w * 2.0 * profile_steps)) % n) - 1;
 	return (id >= 0 && id < profile_count) ? id : -1;
 #else
 	// No normal buffer means no roughness channel to have smuggled it through.
@@ -253,7 +258,7 @@ bool read_bold(vec2 uv) {
 	// the bench is not bold where the bench covers it -- and the border can
 	// never be drawn onto something standing in front of it.
 #ifdef PF_NORMAL_BUFFER
-	return int(round(texture(normal_tex, uv).w * 64.0)) >= 32;
+	return int(round(texture(normal_tex, uv).w * 2.0 * profile_steps)) >= int(profile_steps);
 #else
 	return false;
 #endif

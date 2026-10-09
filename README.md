@@ -287,7 +287,7 @@ is the only thing standing between you and finding out months later.
 | `godot/addons/pixel_forge/src/` | PixelStage, PixelMesh, the camera, the clock, the post pass |
 | `godot/addons/pixel_forge/defaults/` | the look the addon falls back to, so an empty project works |
 | `godot/src/demo.gd` | the measurement harness. Not part of the addon |
-| `look/materials.json` | the material library. Per-game data |
+| `look/materials.json` | the material library. Per-game data, including how many materials it may hold (`max_materials`) and slot-name `aliases` (docs/modelling.md) |
 | `look/palettes/*.ramps.json` | the ramp definitions. Per-game art direction |
 | `docs/modelling.md` | how to model for this, for somebody who would rather not be modelling |
 | `docs/transparency.md` | the four rules every transparent surface has to follow |

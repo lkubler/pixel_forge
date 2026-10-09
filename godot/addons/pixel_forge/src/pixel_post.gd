@@ -350,6 +350,7 @@ func _push_profiles() -> void:
 	if tex:
 		_mat.set_shader_parameter("profile_tex", tex)
 	_mat.set_shader_parameter("profile_count", mats.profile_count())
+	_mat.set_shader_parameter("profile_steps", float(mats.steps()))
 
 func _process(_delta: float) -> void:
 	if _mat and _cycle_fps != 0.0:
